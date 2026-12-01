@@ -12,16 +12,26 @@ Branch: `step-0.1-scaffold`
 - [x] Move `SPEC.md` and `ROADMAP.md` into `docs/` (they were at the repo root)
 - [x] Record target OS (Windows) in `CLAUDE.md`
 - [x] Create this dev log
-- [ ] pnpm workspace: `apps/desktop`, `packages/core`, `packages/renderer`, `packages/protocol`
-- [ ] Electron + Vite + React + TypeScript DM window (empty)
-- [ ] Vitest unit tests
-- [ ] Playwright (Electron mode) e2e test: DM window opens
-- [ ] Python `services/vision` with uv + pytest
-- [ ] Lint: ESLint + Prettier (TS), Ruff (Python)
+- [x] pnpm workspace: `apps/desktop`, `packages/core`, `packages/renderer`, `packages/protocol`
+- [x] Electron + Vite + React + TypeScript DM window (empty)
+- [x] Vitest unit tests
+- [x] Playwright (Electron mode) e2e test: DM window opens
+- [x] Python `services/vision` with uv + pytest
+- [x] Lint: ESLint + Prettier (TS), Ruff (Python)
 - [ ] GitHub Actions: lint + all tests on every push; Windows app build uploaded as artifact
 - [ ] Fill in `CLAUDE.md` → Commands
 - [ ] CI green on GitHub
 - [ ] Tick 0.1 in `docs/ROADMAP.md`
+
+---
+
+### Notes
+
+- Electron 45 has no install script: it downloads its binary on first launch
+  (`pnpm dev`, the e2e test, or `electron-builder`).
+- TypeScript is pinned to 6.0.x because typescript-eslint does not support TS 7 yet.
+- Local results: typecheck ✓, lint ✓, Vitest 5/5 ✓, Playwright e2e 1/1 ✓ (Linux, xvfb),
+  ruff ✓, pytest 2/2 ✓.
 
 ---
 

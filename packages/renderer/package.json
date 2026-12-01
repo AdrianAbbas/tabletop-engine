@@ -1,0 +1,15 @@
+{
+  "name": "@tabletop/renderer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@tabletop/core": "workspace:*",
+    "pixi.js": "^8.23.0"
+  }
+}

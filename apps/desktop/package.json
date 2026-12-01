@@ -1,0 +1,31 @@
+{
+  "name": "@tabletop/desktop",
+  "productName": "Tabletop Engine",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Physical-digital D&D table",
+  "author": "Tabletop Engine",
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.json",
+    "dist:win": "electron-vite build && electron-builder --win --x64 --publish never"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@tabletop/core": "workspace:*",
+    "@tabletop/protocol": "workspace:*",
+    "@tabletop/renderer": "workspace:*",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0"
+  }
+}

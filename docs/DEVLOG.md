@@ -19,7 +19,7 @@ Branch: `step-0.1-scaffold`
 - [x] Python `services/vision` with uv + pytest
 - [x] Lint: ESLint + Prettier (TS), Ruff (Python)
 - [ ] GitHub Actions: lint + all tests on every push; Windows app build uploaded as artifact
-- [ ] Fill in `CLAUDE.md` → Commands
+- [x] Fill in `CLAUDE.md` → Commands
 - [ ] CI green on GitHub
 - [ ] Tick 0.1 in `docs/ROADMAP.md`
 

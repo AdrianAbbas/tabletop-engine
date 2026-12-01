@@ -65,4 +65,26 @@ docs/                  SPEC, ROADMAP, ARCHITECTURE, adr/, testing/
 
 ## Commands
 
-(fill in during step 0.1)
+Setup (developers / Claude only — the DM never runs these): Node 22+, pnpm 10
+(`corepack enable`), uv. Then `pnpm install` at the root and `uv sync` in
+`services/vision`. Electron downloads its own binary on first launch.
+
+| What | Command (repo root unless noted) |
+| --- | --- |
+| Run the app in dev mode (DM window) | `pnpm dev` |
+| Build the app (→ `apps/desktop/out/`) | `pnpm build` |
+| Lint (ESLint + Prettier check) | `pnpm lint` |
+| Auto-format + fix lint | `pnpm format` |
+| Typecheck all packages | `pnpm typecheck` |
+| Unit tests (Vitest) | `pnpm test` |
+| E2E tests (Playwright, Electron) — needs `pnpm build` first | `pnpm test:e2e` (on headless Linux: `xvfb-run -a pnpm test:e2e`) |
+| Windows app (portable `.exe` → `apps/desktop/dist/`) — run on Windows | `pnpm dist:win` |
+| Vision service lint | `uv run ruff check && uv run ruff format --check` (in `services/vision`) |
+| Vision service tests | `uv run pytest` (in `services/vision`) |
+
+**CI** (`.github/workflows/ci.yml`) runs on every push except commits whose
+message contains `[skip ci]`: lint, typecheck, Vitest and Playwright on Linux;
+ruff + pytest for the vision service; Playwright on Windows; then packages the
+Windows app and uploads it as the build artifact **TabletopEngine-Windows**
+(kept 30 days). That artifact is what the DM tests on the table PC. Check runs
+with `gh run list` / `gh run view <id> --log-failed`.

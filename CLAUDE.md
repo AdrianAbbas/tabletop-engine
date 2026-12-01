@@ -5,6 +5,18 @@ table with painted miniatures and terrain; an overhead camera tracks the minis;
 the DM controls everything from a separate monitor.
 Requirements: `docs/SPEC.md`. Plan and progress: `docs/ROADMAP.md`.
 
+**Target platform: the table computer runs Windows (10/11, x64).** Everything
+must work there: display selection, fullscreen player window, camera access,
+the bundled vision service and the installer. Development and CI also run on
+Linux, but Windows is the platform that ships.
+
+**The DM is not a programmer and installs no dev tools.** All testing on the
+table PC happens with the Windows build that CI produces (see Commands → CI).
+Never ask the DM to run `pnpm`, `uv`, `git` or a terminal.
+
+**Session log:** `docs/DEVLOG.md` holds a running checklist and a handoff
+section for the next session. Read it at the start, keep it updated as you go.
+
 ## Working rules (non-negotiable)
 
 1. **One roadmap step per session.** Read `docs/ROADMAP.md`, do the step asked

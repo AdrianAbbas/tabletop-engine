@@ -18,7 +18,7 @@ Branch: `step-0.1-scaffold`
 - [x] Playwright (Electron mode) e2e test: DM window opens
 - [x] Python `services/vision` with uv + pytest
 - [x] Lint: ESLint + Prettier (TS), Ruff (Python)
-- [ ] GitHub Actions: lint + all tests on every push; Windows app build uploaded as artifact
+- [x] GitHub Actions: lint + all tests on every push; Windows app build uploaded as artifact
 - [x] Fill in `CLAUDE.md` → Commands
 - [ ] CI green on GitHub
 - [ ] Tick 0.1 in `docs/ROADMAP.md`
@@ -37,4 +37,4 @@ Branch: `step-0.1-scaffold`
 
 ## Handoff (for the next session)
 
-_In progress — step 0.1 not finished yet._
+_Step 0.1 code is pushed; waiting for the first CI run to go green before ticking the roadmap._

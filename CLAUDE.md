@@ -1,0 +1,56 @@
+# CLAUDE.md — Tabletop Engine
+
+Physical–digital D&D table: an overhead projector shows battle maps on a real
+table with painted miniatures and terrain; an overhead camera tracks the minis;
+the DM controls everything from a separate monitor.
+Requirements: `docs/SPEC.md`. Plan and progress: `docs/ROADMAP.md`.
+
+## Working rules (non-negotiable)
+
+1. **One roadmap step per session.** Read `docs/ROADMAP.md`, do the step asked
+   for, then stop. Don't start the next step unasked.
+2. **No placeholders presented as features.** If something isn't implemented,
+   it doesn't appear in the UI. No dead buttons, no "TODO" handlers behind real controls.
+3. **A step is done only when its acceptance check passes.** Run the tests and
+   paste the results in your summary. Tick the box in ROADMAP.md only then.
+4. **Simulation ≠ hardware.** Results from simulated/recorded camera input are
+   labelled "simulated". Never claim tracking, masking or calibration is
+   accurate until the DM has tested it physically (🔧 steps).
+5. **End every step with:** what changed, test results, known limitations, and
+   a short "how to test this yourself" for anything visual or physical.
+6. Fix critical bugs before moving on. Small commits, conventional messages.
+
+## Architecture invariants
+
+- **Canonical coordinates = table plane in millimetres.** Maps, grid, fog,
+  walls, tokens, lights and tracking all live in table-mm. Only the renderer
+  converts table-mm → screen/projector pixels via the active calibration.
+- **The engine (Electron main process + workers) owns scene state.** The DM UI
+  sends commands; the engine applies them (undo/redo) and broadcasts.
+- **The player window only ever receives the published, filtered view.**
+  DM notes, hidden tokens, HP, unpublished edits and walls-as-data never cross
+  to it. Visibility is computed engine-side.
+- **Computer vision runs in a separate Python process** (`services/vision`)
+  and talks over a local WebSocket using `packages/protocol` schemas. It must
+  never block rendering; the app must work fully with it stopped.
+- **Projection masking is the last render layer.** It never changes fog,
+  lighting, visibility or token positions.
+- `packages/core` is pure TypeScript (no DOM, no Pixi, no Electron) so it's fully unit-testable.
+- Everything runs offline. No cloud services.
+
+## Layout
+
+```
+apps/desktop/          Electron: main (engine, windows, IPC, storage), preload, dm/ (React), player/
+packages/core/         schemas, commands/undo, grid math, geometry, visibility
+packages/renderer/     PixiJS v8 layers: map, grid, fog, lighting, fx, tokens, indicators, mask
+packages/protocol/     app ↔ vision-service message types
+services/vision/       Python: capture, calibration, tracking, mask geometry, simulated camera
+tests/e2e/             Playwright (Electron) incl. screenshot baselines
+fixtures/              sample maps, recorded camera clips
+docs/                  SPEC, ROADMAP, ARCHITECTURE, adr/, testing/
+```
+
+## Commands
+
+(fill in during step 0.1)

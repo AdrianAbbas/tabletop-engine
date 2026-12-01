@@ -14,7 +14,7 @@ Legend: ✅ straightforward · 🧪 experimental · 🔧 needs physical hardware
 
 ## Milestone 0 — Repo, decisions, skeleton
 
-- [ ] **0.1 Scaffold the monorepo** ✅
+- [x] **0.1 Scaffold the monorepo** ✅
   pnpm workspaces; Electron + Vite + React + TypeScript; PixiJS v8; Vitest;
   Playwright (Electron mode); Python `services/vision` with uv + pytest;
   GitHub Actions running lint + both test suites.

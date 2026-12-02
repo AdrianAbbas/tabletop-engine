@@ -20,18 +20,21 @@ const info = {
 };
 
 describe('playerWindowOptions', () => {
-  it('fullscreen window has no frame and no resize frame (M1.2: +14 × +7 px on Windows)', () => {
+  it('fullscreen window: frameless, resizable, real fullscreen (M1.2: +14 × +7 px on Windows)', () => {
     const o = playerWindowOptions(
       { mode: 'fullscreen', display: PROJECTOR, outputInfo: info },
       'p',
       false,
     );
-    // thickFrame: true would add Windows' invisible 7 px resize borders to the window.
-    expect(o.thickFrame).toBe(false);
+    // resizable: false pinned the window's size limits, which Electron enlarges on
+    // Windows by the invisible 7 px resize borders: the window came out 14 × 7 too big.
+    expect(o.resizable).toBe(true);
+    // thickFrame: false would make setFullScreen() only set DIP bounds (±1 px at
+    // fractional scales, taskbar not hidden) instead of real fullscreen.
+    expect(o.thickFrame).toBe(true);
     expect(o.frame).toBe(false);
     expect(o.hasShadow).toBe(false);
     expect(o.roundedCorners).toBe(false);
-    expect(o.resizable).toBe(false);
     expect(o.enableLargerThanScreen).toBe(false);
     // Bounds = the display, no content-size adjustment.
     expect(o.useContentSize).toBe(false);

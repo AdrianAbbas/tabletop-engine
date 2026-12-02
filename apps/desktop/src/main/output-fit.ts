@@ -4,11 +4,8 @@ import { coversDisplay, displayPixelSize, type DisplayGeometry } from '../shared
 /**
  * Keeps the fullscreen player window's drawable area exactly the size of its
  * display (M1.2 physical check: on Windows the window came out 1934 × 1087 on
- * a 1920 × 1080 screen — Windows' invisible 7 px resize borders on the left,
- * right and bottom were counted into the window).
- *
- * The window is created without a resize frame (see `player-window-options.ts`),
- * which removes the cause. This module is the safety net: the player page
+ * a 1920 × 1080 screen — see `player-window-options.ts` for the cause, which
+ * the window options remove). This module is the safety net: the player page
  * reports the canvas size it actually got, and if it doesn't match the
  * display, the window is fitted again, then (if that didn't help) placed
  * by hand with the measured error subtracted. Pure logic, unit-tested.

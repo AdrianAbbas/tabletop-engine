@@ -129,12 +129,15 @@ Branch: `main`
 **Part 1 — fix from the DM's M1.2 physical check**
 - [x] Record the M1.2 results in `docs/testing/M1.2-physical.md` (3 and 4 failed: 1934 × 1087 on a 1920 × 1080 screen;
       Windows scale values were left blank in the report)
-- [x] Cause: frameless window kept Electron's default `thickFrame` → Windows' invisible 7 px resize borders
-      (left/right/bottom) counted into the window. Fix: `thickFrame: false` (+ no shadow/rounded corners)
+- [x] Cause (Electron 45 source): `resizable: false` → Electron pins min/max size to the window size and on
+      Windows enlarges those limits by the invisible resize-border insets (7 + 7 wide, 7 tall) → 1934 × 1087.
+      Fix: fullscreen window stays `resizable: true` + default `thickFrame` (real fullscreen = exact physical
+      monitor rect at any scale). First attempt (`thickFrame: false`) failed Windows CI at 150 %: without the
+      thick frame Electron fakes fullscreen with DIP bounds (±1 px at fractional scales, taskbar not hidden).
 - [x] Safety net: player page measures its canvas (`devicePixelContentBoxSize`) → main refits / covers with
       compensation (`output-fit.ts`); DM window + test pattern show display vs canvas size, red on mismatch
-- [x] Regression tests: unit (options, fitter, mixed-scale displays, fractional sizes) + e2e fullscreen size at
-      100/125/150 % (exact on Windows CI)
+- [x] Regression tests: unit (options, fitter, mixed-scale displays, fractional sizes) + e2e: real fullscreen and
+      exact size on Windows CI; size reporting at 100/125/150 % on Linux (forced scale factors are bogus on Windows)
 - [ ] Pushed on its own; CI green
 
 ---

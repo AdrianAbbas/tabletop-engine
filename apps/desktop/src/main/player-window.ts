@@ -20,9 +20,9 @@ export interface PlayerWindowOptions {
 /**
  * Creates the real player window.
  *
- * Fullscreen: borderless, covers the whole display (taskbar included), no
- * menu, no cursor (CSS), not resizable or movable, opened without taking
- * focus from the DM window. Simulation: an ordinary resizable window.
+ * Fullscreen: borderless, real OS fullscreen on the display (taskbar
+ * included), no menu, no cursor (CSS), opened without taking focus from the
+ * DM window. See `player-window-options.ts` for why it is "resizable". Simulation: an ordinary resizable window.
  */
 export function createPlayerWindow(
   spec: PlayerWindowSpec,

@@ -18,15 +18,23 @@ export function initialPlayerBounds(spec: PlayerWindowSpec): Rect {
  * Electron options for the player window (no Electron runtime imports, so
  * this is unit-tested).
  *
- * Fullscreen window: no frame **and no resize frame**. Electron gives
- * frameless windows the `WS_THICKFRAME` style on Windows by default
- * (`thickFrame: true`) for snapping and the drop shadow; that style brings
- * Windows' invisible resize borders (7 px left, right and bottom at 100 %, none
- * on top). They were counted into the player window, which came out 14 px too
- * wide and 7 px too tall (M1.2 physical check: 1934 × 1087 on 1920 × 1080).
- * `thickFrame: false` removes the style, so the window's drawable area is
- * exactly its bounds; `hasShadow`/`roundedCorners` off for the same reason
- * (Windows 11 would round the corners of a frameless window).
+ * Fullscreen window: frameless, but **resizable** and with Electron's default
+ * `thickFrame`. Why (M1.2 physical check: 1934 × 1087 on a 1920 × 1080 screen):
+ *
+ * - `resizable: false` made Electron pin the window's minimum and maximum size
+ *   to its own size on every `setBounds()`, and on Windows those limits are
+ *   enlarged by the frame's border insets — Windows' invisible resize borders,
+ *   7 px left + 7 px right + 7 px bottom, none on top. The window was forced
+ *   14 px wider and 7 px taller than the screen. A resizable window has no
+ *   such limits. (Electron 45 `native_window_views.cc`: `SetBounds`,
+ *   `GetContentSizeConstraints`.)
+ * - `thickFrame` stays on: without it Electron can't use real fullscreen on
+ *   Windows and only sets the window's bounds in Windows-scaled pixels, which
+ *   is off by a pixel at fractional scales and doesn't hide the taskbar. Real
+ *   fullscreen covers the monitor's exact physical pixels at any scale.
+ *
+ * Fullscreen has no frame, so the window can't actually be resized or moved
+ * by hand.
  */
 export function playerWindowOptions(
   spec: PlayerWindowSpec,
@@ -39,10 +47,11 @@ export function playerWindowOptions(
     title: fullscreen ? 'Tabletop Engine — Player' : 'Tabletop Engine — Player (simulation)',
     show: false,
     frame: !fullscreen,
-    thickFrame: !fullscreen,
+    thickFrame: true,
     hasShadow: !fullscreen,
     roundedCorners: !fullscreen,
-    resizable: !fullscreen,
+    // Must stay true, see above.
+    resizable: true,
     movable: !fullscreen,
     minimizable: !fullscreen,
     maximizable: !fullscreen,

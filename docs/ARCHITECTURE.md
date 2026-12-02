@@ -279,7 +279,7 @@ Likelihood/impact: H = high, M = medium, L = low.
 | R7 | **Hands and arms** over the table cause false detections or lost minis. | H | M | Occlusion hold (keep last pose N s), confidence states, ignore detections that jump implausibly; large-blob detection to know "a hand is here". | DM "freeze tracking" hotkey. |
 | R8 | **Table PC too slow** for 4K video + lighting + FX at 60 fps. | M | M | Recommended spec has a discrete GPU; quality presets (resolution scale, FX density, shadow quality); benchmark scene. | 1080p output, fewer FX. |
 | R9 | **Seamless video looping** hitches at the loop point. | M | L | Two alternating video elements or WebCodecs frame loop; recommend re-encoding guidance (closed GOP). | Accept tiny hitch. |
-| R10 | **Projector mounting**: some lamp projectors must not point straight down (heat/lamp life), heavy mounts over a table are a safety issue. | M | H | Prefer projectors rated for 360°/portrait mounting or use a front-surface mirror with the projector horizontal; rated ceiling mounts into joists; cable management. | Short-throw on a side stand at an angle + output warp. |
+| R10 | **Projector mounting**: lamp projectors must not point straight down (e.g. BenQ TH671ST: max 15° tilt); short-throw projectors must hang 80–130 cm above the table (§8.1); a heavy mount over the table is a safety issue. | H | H | Prefer laser projectors rated for 360° operation; otherwise mount the projector level and use a front-surface mirror; fix the mount into ceiling joists and add a safety cable; manage cables. | Short-throw on a side stand at an angle + output warp. |
 | R11 | **Windows packaging**: unsigned exe triggers SmartScreen; antivirus may flag the frozen Python service. | H | L | Document "More info → Run anyway"; optional code-signing certificate before 6.3. | — |
 | R12 | **Camera access on Windows** from a background Python process (privacy settings, device busy if another app holds it). | M | M | Diagnostics explain Windows camera-privacy settings; exclusive-use detection; device chosen by name, not index. | — |
 | R13 | **CI can't test hardware or real GPU performance.** | Certain | M | Simulation mode, recorded fixtures, 🔧 checklists, in-app benchmark; never claim accuracy from simulation (CLAUDE.md rule 4). | — |
@@ -301,7 +301,119 @@ Likelihood/impact: H = high, M = medium, L = low.
 
 ## 8. Hardware and costs
 
-*(Added in the next commit of this step — current Canadian prices with links.)*
+**Prices are in CAD, before tax. Searched on 2026-12-02 from retailers that ship to Ontario.**
+Honesty note: the build environment's network blocks most Canadian retailer
+sites (bestbuy.ca, staples.ca, canadacomputers.com and others), so **no price
+below was read from the product page itself**. Each one comes from search-engine
+results for that retailer's listing, and some of those may be out of date.
+Treat totals as ±15 % and check the live page before buying. Ontario HST (13 %)
+is added in the totals. Orders from outside Canada (Arducam, Commonlands) may
+add shipping, duties and broker fees.
+
+### 8.1 Geometry first: what the room dictates
+
+These numbers drive the projector choice more than brand or price.
+
+- **Image size:** to cover a 150 × 90 cm play area with a 16:9 image you need about 160 × 90 cm.
+- **Throw distance** = throw ratio × image width.
+
+  | Throw ratio | Lens-to-table distance for 160 cm wide |
+  | --- | --- |
+  | 0.5 (ultra-compact short throw) | ≈ 80 cm |
+  | 0.69–0.83 (short throw with zoom) | ≈ 110–133 cm |
+  | ≈ 1.5 (standard projector) | ≈ 240 cm |
+
+  With a 2.4 m ceiling and a 75 cm table there are only about 165 cm above the table.
+  - A **standard-throw projector can't be ceiling-mounted pointing down**. It would need a 45° front-surface mirror and a horizontal projector.
+  - A **short-throw projector must hang *below* the ceiling** on a drop pole or extending mount, roughly 80–130 cm above the table. Mounted higher, the image spills off the table.
+  - Short-throw projectors throw the image *offset* from the lens, so the projector hangs near one end of the table rather than over the middle. This also means fewer heads in the beam.
+- **Pointing straight down:** lamp projectors usually forbid it. The BenQ TH671ST manual limits tilt to 15° front-to-back, because of lamp damage and heat. Laser projectors are often rated for "360°" operation. Check this for any model before buying.
+- **Resolution on the table:**
+  - 1080p over 160 cm gives 0.83 mm per pixel, about 30 px per inch. That is plenty for maps and the grid.
+  - 4K gives 0.42 mm/px, which makes sharper text and finer mask edges.
+- **Camera resolution vs marker size:** the camera views about 160 cm wide.
+  - 1080p camera (0.83 mm/px):
+    - a 15 mm ArUco 4×4 marker is about 18 px across, about 3 px per cell. That is marginal.
+    - 20 mm is about 24 px, which is OK.
+  - 4K camera (0.42 mm/px):
+    - 15 mm is about 36 px, which is comfortable.
+  - The weekend spike measures this for real.
+
+### 8.2 Parts list
+
+The ✔ column says what the price is based on: **S** = search result for that retailer listing (not confirmed on the page), **E** = my estimate where no listing price was found.
+
+**Projector**
+
+| Setup | Product | Key specs | CAD | Retailer / link | ✔ |
+| --- | --- | --- | --- | --- | --- |
+| Budget | BenQ TH671ST + 45° front-surface mirror | 1080p DLP, lamp, 3,000 lm, throw 0.69–0.83 with zoom. **Must be mounted level**, so it needs the mirror. | $1,049.99 (Walmart.ca ≈ $1,048) + mirror ≈ $100–150 | [Staples.ca](https://www.staples.ca/products/2864740-en-benq-th671st-1080p-3000-lumens-short-throw-projector-with-accurate-colours) | S / E (mirror) |
+| **Recommended** | **Optoma GT2000HDR** | 1080p DLP, **laser**, 3,500 lm, throw 0.5 (no zoom), **360° operation listed by Optoma** | ≈ $1,555 (Best Buy, sale; also seen $1,379 Amazon.ca, $1,748 Visions) | [Best Buy](https://www.bestbuy.ca/en-ca/product/optoma-gt2000hdr-ultra-compact-short-throw-full-hd-home-laser-projector/19789407) · [Amazon.ca](https://www.amazon.ca/Optoma-GT2000HDR-Compact-Theater-Projector/dp/B0C5BBCXRK) | S |
+| Alternative | ViewSonic LS711HD | 1080p, laser, 4,200 lm, throw 0.49, 360° projection per ViewSonic | ≈ $1,850–2,665 (stock varies) | [Canada Computers](https://www.canadacomputers.com/en/business-projectors/283472/viewsonic-ls711hd-dlp-1920-x-1080-3-000-000-1-4200-lm-ls711hd.html) · [PG Tech](https://pgtech.ca/en/products/viewsonic-ls711hd) | S |
+| 4K upgrade | BenQ TK710STi | 4K UHD, laser, 3,200 lm, throw 0.69–0.83. **Down-facing (360°) support not confirmed**: ask BenQ Canada first. | $2,599.99 | [Best Buy](https://www.bestbuy.ca/en-ca/product/benq-4k-hdr-gaming-short-throw-laser-projector-tk710sti/18170242) | S |
+| Not suitable | BenQ TH575, Epson HC 880, ViewSonic PX749-4K | Standard throw and lamp: needs about 2.4 m plus a mirror | $700–1,600 | e.g. [Newegg.ca TH575](https://www.newegg.ca/p/N82E16824014935) | S |
+
+DLP and laser models have better black levels than LCD. That matters for masking (risk R5).
+
+**Camera**
+
+| Setup | Product | Key specs | CAD | Retailer / link | ✔ |
+| --- | --- | --- | --- | --- | --- |
+| Budget | Logitech C920s / C920x HD Pro | 1080p30. Focus and exposure can be locked over UVC. | ≈ $70–110 (regular $99.99) | [Logitech.ca](https://www.logitech.com/fr-ca/shop/p/c920s-pro-hd-webcam.960-001257) · [Best Buy](https://www.bestbuy.ca/en-ca/product/logitech-c920x-hd-pro-webcam/19704072) | S |
+| **Recommended** | **Logitech Brio 4K** | 4K30 / 1080p60. 4K lets markers be smaller (§8.1). | $199.99–249.99 | [Logitech.ca](https://www.logitech.com/en-ca/shop/p/brio-4k) · [Best Buy](https://www.bestbuy.ca/en-ca/product/logitech-brio-4k-ultra-hd-webcam-black/11980780) | S |
+| Machine-vision option | Arducam 2.3 MP AR0234 global-shutter USB 3 (M12 lens) | 1920×1200 global shutter, interchangeable M12 lens | ≈ $221 (out of stock) | [RobotShop Canada](https://ca.robotshop.com/products/arducam-23mp-ar0234-color-global-shutter-usb-30-camera-module-w-encolsure) | S |
+
+**IR option (only if the spike says visible-light markers fail).** No ready-made product was found. These are parts to assemble.
+
+| Part | Candidate | CAD | Link | ✔ |
+| --- | --- | --- | --- | --- |
+| Camera **without IR-cut filter** | Arducam OV9281 1 MP mono global-shutter USB camera, M12 lens (the listing says no IR filter). Check the exact SKU's datasheet: many Arducam/ELP models *do* have an IR-cut filter. | ≈ $120 | [Newegg.ca](https://www.newegg.ca/p/3C6-005Y-00866) | S |
+| 850 nm pass filter | Commonlands CBP850 M12 bandpass (fits M12 lenses) | ≈ $15–45 incl. shipping (US$9) | [Commonlands](https://commonlands.com/products/850nm-bandpass-filter) | S (USD) |
+| 850 nm IR illuminator | Tendelux AI4 850 nm 4-LED, 90°, or a generic 12 V 850 nm LED flood | ≈ $35–80 | [Best Buy](https://www.bestbuy.ca/en-ca/product/tendelux-ai4-ir-illuminator-for-security-camera-90-wide-angle-850nm-4-led-night-vision-infrared-illuminator-with/19606506) | E |
+| **IR add-on total** | | **≈ $170 (range $100–275)** | | E |
+
+**Mounting and cables**
+
+| Setup | Product | CAD | Link | ✔ |
+| --- | --- | --- | --- | --- |
+| Both | VIVO VP01 extending ceiling projector mount, with a drop pole to reach 80–130 cm above the table. Fix it into a ceiling joist. Its ±15° tilt may need an extra plate to point straight down. | ≈ $35–60 (+ bracket ≈ $30 E) | [Best Buy](https://www.bestbuy.ca/en-ca/product/vivo-universal-adjustable-white-ceiling-projector-projection-mount-extending-arms-mount-vp01w/16544866) | E |
+| Budget | Neewer DS001 tabletop overhead camera arm | $39.99 | [Neewer CA](https://ca.neewer.com/collections/20-off-selected-products/products/neewer-ds001-tabletop-overhead-camera-mount-arm-66602218) | S |
+| Recommended | Neewer DS023 overhead desk stand (reaches 115 cm) | $75.99 | [Neewer CA](https://ca.neewer.com/products/neewer-ds023-45-5-overhead-camera-desk-stand-66607768) | S |
+| Alternative | One DIY ceiling rail (80/20 or Unistrut) holding both projector and camera, so they can't drift apart | not priced | — | — |
+| Budget | 10 m active USB 3 extension (Plugable USB3-10M-D) | ≈ $53–103 | [Fleetnetwork](https://fleetnetwork.ca/products/usb3-10m-d/) | S |
+| Recommended | 10 m active USB 3 (Tripp Lite U330-10M) | $73–117 | [DigiKey.ca](https://www.digikey.ca/en/products/detail/eaton-tripp-lite/U330-10M-1/16161464) | S |
+| Both | 10 m fibre HDMI (RØDE HDMI-10; generic ≈ $40–70) | $96.99 | [AVShop.ca](https://www.avshop.ca/wire-amp-cable-video-cables-hdmi/rode-premium-fibre-optic-hdmi-cable-10m) | S |
+
+**Table PC.** Minimum spec:
+- Windows 11 x64, 6–8 modern cores, 16 GB RAM (32 GB better)
+- **two display outputs** (DM monitor + projector)
+- 2+ USB 3 ports
+- SSD
+
+Integrated graphics (Radeon 780M class) should handle 1080p maps, fog and a few effects. A **discrete GPU** is recommended for 4K, video maps under lighting plus several FX, and later ML tracking. This is a judgement, to be confirmed by the benchmark scene (§5).
+
+| Setup | Product | Specs | CAD | Link | ✔ |
+| --- | --- | --- | --- | --- | --- |
+| Budget | Minisforum UM870 Slim | Ryzen 7 8745H (Radeon 780M), 32 GB, 1 TB, HDMI + 2× USB4 | $999 | [Best Buy](https://www.bestbuy.ca/en-ca/product/minisforum-um870-slim-mini-pc-amd-ryzen-7-8745h-32gb-ram-1tb-nvme-ssd/19206575) | S |
+| **Recommended** | Acer Nitro N60 (i5-14400F, **RTX 5060**, 16 GB, 1 TB). Add 16 GB RAM later if needed. | Discrete GPU with HDMI + DP | $1,199.99 | [Best Buy RTX 5060 desktops](https://www.bestbuy.ca/en-ca/s/gaming-pc-rtx-5060) (category page; exact listing not captured) | S |
+
+### 8.3 Totals (DM monitor not included)
+
+| | Budget | Recommended |
+| --- | --- | --- |
+| Projector | TH671ST + mirror ≈ $1,175 | GT2000HDR ≈ $1,555 |
+| Camera | C920s ≈ $100 | Brio 4K ≈ $250 |
+| Projector mount (+ bracket) | ≈ $45 | ≈ $75 |
+| Camera arm | $40 | $76 |
+| 10 m active USB | ≈ $60 | ≈ $117 |
+| 10 m HDMI | ≈ $60 | $97 |
+| Table PC | $999 | $1,200 |
+| **Subtotal** | **≈ $2,480** | **≈ $3,370** |
+| **With 13 % HST** | **≈ $2,800** | **≈ $3,810** |
+| Optional IR add-on (+HST) | + ≈ $190 | + ≈ $190 |
+| Optional 4K projector instead (TK710STi, +HST) | — | + ≈ $1,180 |
+
+**My recommendation:** buy the **cameras first** (C920s about $100 *and*, if the budget allows, a Brio). Run the weekend spike (`docs/testing/hardware-spike.md`) with whatever projector or TV you have, *then* buy the projector and mount. The spike decides whether IR parts are needed at all. The budget setup's mirror is extra DIY work and a safety concern over a table. If the budget stretches, the laser short-throw route (GT2000HDR) is simpler and safer.
 
 ---
 
@@ -316,7 +428,7 @@ Likelihood/impact: H = high, M = medium, L = low.
 These don't block approval; defaults in brackets are what the plan assumes.
 
 1. Table play area size? [≈ 150 × 90 cm, i.e. 5 × 3 ft of 1-inch squares]
-2. Projector mounting: ceiling above the table, or a stand/side? [ceiling, pointing down, or horizontal + mirror]
+2. Ceiling height above the table and projector mounting: hanging from the ceiling on a drop pole, or a stand at the side? [2.4 m ceiling; laser short-throw on a drop pole pointing down]
 3. Base sizes of your minis? [mostly 25 mm round, some 50 mm]
 4. Is a discrete-GPU table PC in budget? [yes — recommended setup]
 5. Will you paint/print markers on bases or prefer bases with IR LEDs if the spike shows it's needed? [markers first]

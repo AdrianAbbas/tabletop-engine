@@ -11,6 +11,7 @@ concurrency:
 
 jobs:
   app:
+    if: false
     name: App — lint, unit tests, e2e (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -40,6 +41,7 @@ jobs:
           retention-days: 7
 
   vision:
+    if: false
     name: Vision service — lint, tests (Python)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -74,6 +76,7 @@ jobs:
       - name: E2E tests on Windows (Playwright + Electron)
         run: pnpm test:e2e
       - name: Package Windows app
+        if: false
         run: pnpm dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

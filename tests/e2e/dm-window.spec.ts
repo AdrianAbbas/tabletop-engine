@@ -1,23 +1,36 @@
-import { fileURLToPath } from 'node:url';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { launch, makeUserDataDir } from './helpers';
 
-const mainEntry = fileURLToPath(new URL('../../apps/desktop/out/main/index.js', import.meta.url));
-
-test('app launches and opens an empty DM window', async () => {
-  const args = [mainEntry];
-  // Chromium refuses to sandbox as root (CI containers); harmless elsewhere.
-  if (process.platform === 'linux') args.unshift('--no-sandbox');
-
-  const app = await electron.launch({ args });
+test('app launches with the DM window and the player-display controls', async () => {
+  const data = makeUserDataDir();
+  const { app, dm } = await launch(data.dir);
   try {
-    const win = await app.firstWindow();
-    await expect(win).toHaveTitle('Tabletop Engine — DM');
-    await expect(win.getByTestId('dm-window')).toBeVisible();
-    await expect(win.getByRole('heading', { name: 'Tabletop Engine' })).toBeVisible();
-    // Empty shell: no controls exist yet, so none may be shown (no dead buttons).
-    await expect(win.locator('button, input, select, a')).toHaveCount(0);
+    await expect(dm).toHaveTitle('Tabletop Engine — DM');
+    await expect(dm.getByTestId('dm-window')).toBeVisible();
+    await expect(dm.getByRole('heading', { name: 'Tabletop Engine' })).toBeVisible();
+
+    const panel = dm.getByTestId('player-display-panel');
+    await expect(panel).toBeVisible();
+    const select = panel.getByRole('combobox');
+    // "None" + every connected display, listed by name and resolution.
+    const options = select.locator('option');
+    await expect(options.first()).toHaveText('None');
+    const count = await options.count();
+    expect(count).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < count; i++) {
+      await expect(options.nth(i)).toHaveText(/.+ — \d+ × \d+/);
+    }
+    // The display holding the DM window can't be chosen (it would cover the DM screen).
+    await expect(select.locator('option', { hasText: 'DM window is here' })).toBeDisabled();
+
+    await expect(dm.getByTestId('player-status')).toHaveAttribute('data-status', 'off');
+    await expect(dm.getByTestId('simulation-badge')).toHaveCount(0);
+    // Only real controls: the display picker and the simulation toggle.
+    await expect(dm.locator('button, input, select, a')).toHaveCount(2);
+    // No player window until a display or simulation is chosen.
     expect(app.windows()).toHaveLength(1);
   } finally {
     await app.close();
+    data.cleanup();
   }
 });

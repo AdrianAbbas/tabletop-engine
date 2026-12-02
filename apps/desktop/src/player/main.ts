@@ -19,6 +19,8 @@ function render() {
 
 window.tabletopPlayer.onOutputInfo((i) => {
   info = i;
+  document.title =
+    i.mode === 'simulation' ? 'Tabletop Engine — Player (simulation)' : 'Tabletop Engine — Player';
   render();
 });
 window.tabletopPlayer.onPayload((p) => {

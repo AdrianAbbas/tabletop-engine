@@ -101,8 +101,8 @@ Branch: `main`
 - [x] Part 1 — `publish()` in `packages/core`: allow-listed, strict-schema player payload + leak tests
 - [x] Part 2 — engine in the main process (owns state, undo/redo, publish) + typed IPC + separate DM/player preloads
 - [x] Part 3 — display manager: pick display (name + resolution), remembered; borderless fullscreen player; unplug/replug handling; simulation window
-- [ ] Part 4 — DM window controls, player test pattern, e2e tests (payload over real IPC, simulation window)
-- [ ] `docs/testing/M1.2-physical.md`
+- [x] Part 4 — DM window controls, player test pattern, e2e tests (payload over real IPC, simulation window)
+- [x] `docs/testing/M1.2-physical.md`
 - [ ] Final push without `[skip ci]`; CI green
 - [ ] Tick 1.2 in the roadmap; handoff updated
 

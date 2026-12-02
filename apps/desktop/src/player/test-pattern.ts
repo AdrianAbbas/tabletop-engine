@@ -30,7 +30,7 @@ export function drawTestPattern(canvas: HTMLCanvasElement, info: OutputInfo | nu
 
   // 1-inch grid from the top-left corner, in device pixels.
   const cell = UNCALIBRATED_PX_PER_INCH * dpr;
-  ctx.strokeStyle = '#3a3a3a';
+  ctx.strokeStyle = '#707070';
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = cell; x < w; x += cell) {

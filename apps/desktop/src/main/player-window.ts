@@ -66,6 +66,8 @@ export function createPlayerWindow(
     },
   });
   win.removeMenu();
+  // Keep our window title (the page sets its own once it knows the mode).
+  win.on('page-title-updated', (e) => e.preventDefault());
   hardenWebContents(win.webContents);
   win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
 

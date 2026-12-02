@@ -68,6 +68,32 @@ Branch: `main` (step-0.1-scaffold fast-forward merged into `main`; work directly
 
 ---
 
+## Session — Step 0.2 approval + Step 1.1 Core scene model (2026-12-02)
+
+Branch: `main`
+
+**Part 1 — step 0.2 approved by the DM**
+- [x] ADRs 0001–0012 → Accepted (and `docs/adr/README.md`)
+- [x] Tick 0.2 in `docs/ROADMAP.md`
+- [x] Apply the four approved roadmap additions (output warp + mirror → 1.4; benchmark scene → 1.3;
+      3.4 waits for the spike; 3.6 split into 3.6a/3.6b)
+- [x] Record the DM's answers to ARCHITECTURE §10; add §8.0 "Minimal setup" (budget projector,
+      existing webcam/table, two PCs); rest of §8 labelled optional upgrades; AV1 warning noted
+      (§8.0 + roadmap 1.3); fps targets now on the Aurora R8 (RTX 2060)
+- [x] `CLAUDE.md`: DM hardware + minimum-target PC
+- [x] Pushed with `[skip ci]` (docs only)
+
+**Part 2 — step 1.1 core scene model**
+- [ ] Versioned zod schemas: campaign, scene, map, grid, fog, layers (table-mm)
+- [ ] Command pattern with undo/redo (history)
+- [ ] Commands for every editable part of the model
+- [ ] Unit tests for every command incl. undo/redo round-trips
+- [ ] Local: lint, typecheck, Vitest
+- [ ] Final push without `[skip ci]`; CI green
+- [ ] Tick 1.1 in the roadmap (only after CI green)
+
+---
+
 ## Handoff (for the next session)
 
 **State:** Step 0.2 written and pushed to `main`, **awaiting DM approval** — do NOT tick 0.2 in

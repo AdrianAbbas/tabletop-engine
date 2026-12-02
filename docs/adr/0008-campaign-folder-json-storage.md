@@ -1,6 +1,6 @@
 # ADR-0008 — Campaigns stored as a folder of versioned JSON + assets
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Decision
 

@@ -1,6 +1,6 @@
 # ADR-0009 — Visibility on the CPU in a worker, lighting on the GPU, kept separate
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Decision
 

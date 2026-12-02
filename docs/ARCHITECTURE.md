@@ -1,6 +1,9 @@
 # Tabletop Engine — Architecture
 
-**Status:** Draft for DM approval (roadmap step 0.2) · **Date:** 2026-12-02
+**Status:** Approved by the DM on 2026-12-02 (roadmap step 0.2) · **Date:** 2026-12-02
+
+The DM's answers to the open questions are recorded in [§10](#10-open-questions-for-the-dm);
+the hardware the plan assumes is the [minimal setup in §8.0](#80-minimal-setup-what-the-plan-assumes).
 
 This document answers the nine items of `docs/SPEC.md` §19 before Milestone 1
 starts. Key decisions are recorded as ADRs in [`docs/adr/`](adr/README.md);
@@ -39,7 +42,7 @@ Legend: ✅ straightforward · 🧪 experimental (may not reach the spec's ideal
 | --- | --- | --- |
 | Two windows, fullscreen player on a chosen display (§2) | ✅🔧 | Electron supports it directly. Display unplug/replug and projector EDID quirks must be checked on the real hardware. |
 | Static maps PNG/JPEG/WebP/GIF (§3) | ✅ | GPU textures; very large maps (> 8192 px) need tiling, which PixiJS handles with care. |
-| Animated maps MP4/WebM, seamless loop (§3) | ✅🔧 | Chromium hardware-decodes H.264/VP9/AV1. A visible hitch at the loop point is common with plain `loop`; we use two alternating video elements/WebCodecs if needed. 4K60 decode depends on the table PC's GPU. |
+| Animated maps MP4/WebM, seamless loop (§3) | ✅🔧 | Chromium hardware-decodes H.264/HEVC/VP9, and AV1 only on GPUs that support it (the minimum-target RTX 2060 does **not**, see §8.0). A visible hitch at the loop point is common with plain `loop`; we use two alternating video elements/WebCodecs if needed. 4K60 decode depends on the table PC's GPU. |
 | Pan/zoom/rotate, layers, preload (§3) | ✅ | Standard. |
 | Physical grid calibration (§3, §14) | ✅🔧 | Maths is simple; ±1 mm over 12 in depends on projector focus/keystone and our output warp. DM measures with a ruler. |
 | Manual fog of war (§4) | ✅ | GPU painting into a table-mm raster. |
@@ -248,19 +251,19 @@ acceptance criteria**, and proposes a few roadmap additions for the DM to approv
 | Milestone | Goal | Risk | Acceptance (measurable) |
 | --- | --- | --- | --- |
 | **0 — Decisions & skeleton** | Repo, architecture, hardware spike | Low | CI green on Linux + Windows (done in 0.1); DM approves this doc; DM records spike results in `docs/testing/spike-results.md`. |
-| **1 — Foundation** | Two windows, maps, grid, manual fog, storage, DM shell | Low | Player payload never contains DM-only data (automated test); player window survives display unplug/replug (🔧); screenshot tests per map format; 4K video loop ≥ 58 fps median on the **table PC** via in-app benchmark (🔧); 12 squares = 12 in ± 1 mm on the table (🔧); fog save/load pixel-identical; crash recovery loses ≤ 5 s; preloaded scene switch < 200 ms; every common action ≤ 2 clicks; no dead buttons. |
-| **2 — Dynamic tabletop** | Walls, tokens, visibility, dynamic fog, lighting, basic FX | Low–medium (performance) | Geometric fixture tests for visibility; 200 walls × 6 viewers < 4 ms; door toggle updates fog in the next frame; 6 tokens + 10 lights + 2 FX + 200 walls ≥ 58 fps on the table PC (🔧). |
+| **1 — Foundation** | Two windows, maps, grid, manual fog, storage, DM shell | Low | Player payload never contains DM-only data (automated test); player window survives display unplug/replug (🔧); screenshot tests per map format; 4K video loop ≥ 58 fps median on the **minimum-target PC (Aurora R8, RTX 2060)** via in-app benchmark (🔧); 12 squares = 12 in ± 1 mm on the table (🔧); fog save/load pixel-identical; crash recovery loses ≤ 5 s; preloaded scene switch < 200 ms; every common action ≤ 2 clicks; no dead buttons. |
+| **2 — Dynamic tabletop** | Walls, tokens, visibility, dynamic fog, lighting, basic FX | Low–medium (performance) | Geometric fixture tests for visibility; 200 walls × 6 viewers < 4 ms; door toggle updates fog in the next frame; 6 tokens + 10 lights + 2 FX + 200 walls ≥ 58 fps on the minimum-target PC (🔧). |
 | **3 — Physical integration** | Vision service, calibration, tracking, masking, diagnostics | **High** | *Simulated:* position error < 2 mm on synthetic data, recorded-fixture regression tests, app keeps running when the service is killed. *Physical (🔧 DM):* position error ≤ 5 mm, move → update < 150 ms, a hand passing over a mini doesn't drop it, mask edge within 3 mm of a 25 mm base. |
-| **4 — Immersion & combat** | AoE, spells, effect editor, initiative, audio, transitions, indicators | Low | AoE sizes exact to the grid (tests); audio crossfade without clicks (manual check); 10 simultaneous effects ≥ 55 fps on the table PC (🔧). |
+| **4 — Immersion & combat** | AoE, spells, effect editor, initiative, audio, transitions, indicators | Low | AoE sizes exact to the grid (tests); audio crossfade without clicks (manual check); 10 simultaneous effects ≥ 55 fps on the minimum-target PC (🔧). |
 | **5 — Advanced CV** | Click-to-track, markerless, depth, parallax | **Very high / research** | Each feature has a simulated benchmark and a 🔧 physical test; features that don't meet them stay labelled *experimental* in the UI or are not shipped. |
 | **6 — Production** | Performance, 4 h soak, installer, docs, backup, compatibility matrix | Medium | 4 h soak with no memory growth > 10 % and no crash; installer upgrade keeps data; restore from backup verified; compatibility matrix filled with real devices (🔧). |
 
-**Proposed roadmap additions (for DM approval, not yet applied):**
+**Roadmap additions — approved by the DM on 2026-12-02 and applied to `docs/ROADMAP.md`:**
 
-1. **1.2 or 1.4:** add an *output warp* (4-corner perspective correction of the player output) and a *rear-projection mirror* option — the spec lists perspective correction and rear projection in §14, and without the warp a projector that isn't perfectly square to the table can't meet ±1 mm.
-2. **1.3:** add an in-app **benchmark scene** (fixed 4K video + grid + fog) that logs fps percentiles to a file, because CI machines have no GPU and their fps numbers mean nothing. All fps acceptance checks then use this benchmark on the table PC.
-3. **Milestone 3 ordering:** design of 3.4 waits for the hardware spike result (visible markers vs IR vs IR-LED bases). 3.1–3.3 can start regardless.
-4. **3.6:** split into 3.6a planar masks (homography only, ✅🔧) and 3.6b height-aware masks (needs 3.3 phase 2, 🧪🔧), so the simple version ships even if procam calibration disappoints.
+1. **1.4** (applied there): add an *output warp* (4-corner perspective correction of the player output) and a *rear-projection mirror* option — the spec lists perspective correction and rear projection in §14, and without the warp a projector that isn't perfectly square to the table can't meet ±1 mm.
+2. **1.3** (applied): add an in-app **benchmark scene** (fixed 4K video + grid + fog) that logs fps percentiles to a file, because CI machines have no GPU and their fps numbers mean nothing. All fps acceptance checks then use this benchmark on the minimum-target PC (Aurora R8, §8.0).
+3. **Milestone 3 ordering** (applied): design of 3.4 waits for the hardware spike result (visible markers vs IR vs IR-LED bases). 3.1–3.3 can start regardless.
+4. **3.6** (applied): split into 3.6a planar masks (homography only, ✅🔧) and 3.6b height-aware masks (needs 3.3 phase 2, 🧪🔧), so the simple version ships even if procam calibration disappoints.
 
 ---
 
@@ -274,12 +277,12 @@ Likelihood/impact: H = high, M = medium, L = low.
 | R2 | **Projected (animated) imagery hides markers** — low contrast, colours, moving content, flicker between projector refresh and camera exposure. | H | H | Engine projects a neutral/white patch under each last-known marker position; lock camera exposure; IR camera + 850 nm filter + IR illuminator so the projection mostly vanishes from the camera image. | Pause/dim animation under minis; manual mode. |
 | R3 | **Webcam auto-exposure/focus/white balance** can't be locked or drifts (common on cheap webcams under Windows' Media Foundation/DirectShow). | M | H | Choose cameras with UVC manual controls (hardware list); vision service sets and re-asserts controls; diagnostics show the current values. | Use the recommended camera model. |
 | R4 | **Mask misalignment on tall objects** (parallax ≈ 12 mm for a 30 mm mini at the table edge). | H | M | Height-aware masks from a calibrated projector model (ADR-0007); per-object height; adjustable margin. | Planar masks + larger margin (slightly bigger black halos). |
-| R5 | **Black isn't black** — projector contrast means masked minis still get some light; LCD projectors are worse than DLP/laser. | Certain | M | Recommend high native contrast projector; mask feathering; mask opacity 100 %; lower overall map brightness near minis optional. | Accept as physical limitation (spec acknowledges it). |
+| R5 | **Black isn't black** — projector contrast means masked minis still get some light; LCD projectors are worse than DLP/laser, and the DM's ~$100 budget projector (§8.0) is almost certainly LCD with weak blacks, so masks will *dim* minis rather than black them out. | Certain | M | A higher-contrast projector is an optional upgrade (§8.2); mask feathering; mask opacity 100 %; lower overall map brightness near minis optional. | Accept as physical limitation (spec acknowledges it). |
 | R6 | **Latency** > 150 ms feels laggy (projector input lag is out of our control). | M | M | Game-mode projector, 60 fps camera at 720p for tracking, MJPEG, lean pipeline, measure each stage in diagnostics. | Accept higher latency for tracking; masks with extra margin while moving. |
 | R7 | **Hands and arms** over the table cause false detections or lost minis. | H | M | Occlusion hold (keep last pose N s), confidence states, ignore detections that jump implausibly; large-blob detection to know "a hand is here". | DM "freeze tracking" hotkey. |
-| R8 | **Table PC too slow** for 4K video + lighting + FX at 60 fps. | M | M | Recommended spec has a discrete GPU; quality presets (resolution scale, FX density, shadow quality); benchmark scene. | 1080p output, fewer FX. |
+| R8 | **Table PC too slow** for 4K video + lighting + FX at 60 fps. Targets must be met on the weaker PC, the Aurora R8 (RTX 2060 6 GB, 16 GB RAM), which also has **no AV1 hardware decode**. | M | M | Benchmark on the Aurora R8, not the main PC; warn when an AV1 video map is imported; quality presets (resolution scale, FX density, shadow quality); benchmark scene. | 1080p output, fewer FX. |
 | R9 | **Seamless video looping** hitches at the loop point. | M | L | Two alternating video elements or WebCodecs frame loop; recommend re-encoding guidance (closed GOP). | Accept tiny hitch. |
-| R10 | **Projector mounting**: lamp projectors must not point straight down (e.g. BenQ TH671ST: max 15° tilt); short-throw projectors must hang 80–130 cm above the table (§8.1); a heavy mount over the table is a safety issue. | H | H | Prefer laser projectors rated for 360° operation; otherwise mount the projector level and use a front-surface mirror; fix the mount into ceiling joists and add a safety cable; manage cables. | Short-throw on a side stand at an angle + output warp. |
+| R10 | **Projector mounting** (the DM's setup: a budget projector pointing down from a tripod or arm, §8.0 — a tipping tripod or a projector overheating when pointed down are the main concerns): lamp projectors must not point straight down (e.g. BenQ TH671ST: max 15° tilt); short-throw projectors must hang 80–130 cm above the table (§8.1); a heavy mount over the table is a safety issue. | H | H | Prefer laser projectors rated for 360° operation; otherwise mount the projector level and use a front-surface mirror; fix the mount into ceiling joists and add a safety cable; manage cables. | Short-throw on a side stand at an angle + output warp. |
 | R11 | **Windows packaging**: unsigned exe triggers SmartScreen; antivirus may flag the frozen Python service. | H | L | Document "More info → Run anyway"; optional code-signing certificate before 6.3. | — |
 | R12 | **Camera access on Windows** from a background Python process (privacy settings, device busy if another app holds it). | M | M | Diagnostics explain Windows camera-privacy settings; exclusive-use detection; device chosen by name, not index. | — |
 | R13 | **CI can't test hardware or real GPU performance.** | Certain | M | Simulation mode, recorded fixtures, 🔧 checklists, in-app benchmark; never claim accuracy from simulation (CLAUDE.md rule 4). | — |
@@ -294,12 +297,124 @@ Likelihood/impact: H = high, M = medium, L = low.
 - **Unit (Vitest):** all of `packages/core` (commands + undo round-trips, schema migrations, grid maths, visibility fixtures, fog raster ops, AoE geometry).
 - **Vision (pytest):** calibration on synthetic images with known ground truth, tracker accuracy on synthetic + recorded fixtures, protocol conformance.
 - **E2E (Playwright + Electron, Linux and Windows CI):** windows open, commands round-trip, player payload filtering, screenshot baselines per map format/feature (SwiftShader software GL → deterministic).
-- **Performance:** CPU micro-benchmarks in Vitest (indicative); GPU fps only via the in-app benchmark on the table PC (🔧).
+- **Performance:** CPU micro-benchmarks in Vitest (indicative); GPU fps only via the in-app benchmark on the minimum-target PC, the Aurora R8 (🔧). The DM's main PC (RX 7800 XT) is faster and is used for day-to-day testing; passing there is not enough.
 - **Physical (🔧):** checklists in `docs/testing/` that the DM runs with the CI-built Windows app, results recorded in the repo.
 
 ---
 
 ## 8. Hardware and costs
+
+### 8.0 Minimal setup (what the plan assumes)
+
+This is the DM's actual hardware (answers to §10, 2026-12-02). **Every roadmap
+step must work with it. Nothing in the plan may require extra hardware**; the
+rest of §8 is optional upgrades only.
+
+| Part | What the DM has |
+| --- | --- |
+| Projector | A budget projector, about $100, pointing straight down from a tripod or arm |
+| Camera | The DM's existing webcam, mounted overhead |
+| Table | The DM's existing table (play area size not decided yet; the plan keeps the ≈ 150 × 90 cm default) |
+| Table PC — **minimum target** | **Alienware Aurora R8**: Intel Core i7, **NVIDIA RTX 2060 6 GB**, 16 GB RAM, Windows 11. May become the dedicated table PC. |
+| Main PC (testing now) | AMD Ryzen 7 7700X, **AMD Radeon RX 7800 XT 16 GB**, 32 GB RAM, Windows 11 |
+| Markers | Printed ArUco/AprilTag markers (paper). IR LEDs only if the spike says they're needed. |
+
+**Performance targets must be met on the Aurora R8**, the weaker PC. The main PC
+is much faster, so a pass there does not count. All fps acceptance checks use
+the in-app benchmark scene (roadmap 1.3) run on the Aurora R8.
+
+**Video codecs and the RTX 2060.** The RTX 2060 (Turing) hardware-decodes
+H.264, HEVC and VP9 but has **no AV1 hardware decoder** (AV1 decode arrived
+with the RTX 30 series). Chromium then decodes AV1 on the CPU, which is likely
+to drop frames for 4K video maps on the Aurora R8's CPU. The RX 7800 XT decodes
+AV1 in hardware, so AV1 maps can look fine on the main PC and stutter on the
+table PC. **The app warns when an AV1 video map is imported** (roadmap 1.3):
+"AV1 video isn't hardware-decoded on some GPUs (e.g. RTX 20 series) and may
+stutter; use H.264 (MP4) or VP9 (WebM) for best results." The warning is
+advisory; the map is still imported.
+
+#### What to expect from a ~$100 projector
+
+These are typical for the price class, not measurements of the DM's unit; the
+milestone 1 hardware test (roadmap 1.8) measures the real thing.
+
+- **Brightness:** real output is usually around 100–300 ANSI lumens, whatever
+  the box says ("9,000 lumens" and "lux" figures on budget listings are not
+  ANSI lumens). Spread over about a square metre of table, this is fine in a
+  **darkened room** and washed out with the lights on. Plan sessions with the
+  room lights dimmed; a small lamp aimed away from the table is OK.
+- **Native resolution:** usually **1280×720 or 1920×1080 native**. "4K
+  supported" / "1080p supported" on these models means the *input* it accepts,
+  not what it shows. The app always renders at the projector's native
+  resolution, so set Windows to that resolution for the projector display.
+  - 1080p over a 120 cm wide image ≈ 0.63 mm per pixel (≈ 40 px per inch) — sharp grid.
+  - 720p over 120 cm ≈ 0.94 mm per pixel (≈ 27 px per inch) — grid and maps still fine, small text soft.
+- **Throw distance:** budget projectors are standard throw, typically a throw
+  ratio of about 1.2–1.5 (image width = lens-to-table distance ÷ throw ratio).
+  From a tripod or arm with the lens about 1.5 m above the table, expect an
+  image roughly 100–125 cm wide; covering the full 150 cm default play area
+  needs about 1.8–2.3 m. **That's fine:** the grid is calibrated to real inches
+  (roadmap 1.4), so a smaller image just shows a smaller part of the map, and
+  the DM pans it. Digital "zoom" on these projectors throws away resolution —
+  leave it at 100 %.
+- **Weaker blacks (masking):** these are almost always single-panel LCD with
+  real contrast of a few hundred to one. "Black" is a visible dark grey, so
+  projection masks (milestone 3) will **dim** the light falling on a mini, not
+  remove it. Light leaking around the image edges is also visible. Mask
+  settings (opacity, margin, feathering) still help; true black needs a better
+  projector (optional upgrade).
+- **Keystone and focus:** turn **off** the projector's auto/digital keystone —
+  it lowers sharpness. Point the projector as squarely down as possible and let
+  the app's 4-corner output warp (roadmap 1.4) fix the rest. Focus is manual
+  and often softer in the corners; focus on the middle-to-edge area.
+- **Pointing down:** many cheap projectors don't say whether they may point
+  straight down. LED light sources tolerate it better than lamps, but keep the
+  vents clear (not against the tripod head) and check the case doesn't get very
+  hot in the first long session. Use the projector's "ceiling"/"rear" image-flip
+  setting or the app's rotate/mirror option to get the image the right way up.
+- **Input lag and fan noise:** often 50–100 ms or more and not published. This
+  adds directly to tracking latency (risk R6); the 150 ms move-to-update target
+  in milestone 3 may not be reachable with this projector and will be measured,
+  not assumed.
+- **Uniformity and colour:** corners are dimmer and colours less accurate than
+  in the middle. Fine for battle maps.
+- **Mounting safety:** a 1–2 kg projector on a tripod or arm over the table
+  must not be able to tip: weight the tripod legs (sandbag) or clamp the arm,
+  keep the cables taped down and out of the walking path.
+
+#### Checklist for choosing (or checking) the projector
+
+1. **HDMI input** — not wireless/casting-only.
+2. **Native resolution 1920×1080** in the spec table (720p native is acceptable). Ignore "4K supported".
+3. **Brightness in ANSI lumens** if listed, or reviews that measured it; ignore inflated "lumens"/"lux" numbers.
+4. **Throw ratio or distance chart:** at your mount height, width ≈ distance ÷ throw ratio. Lower throw ratio = bigger image from the same height.
+5. **Tripod socket (1/4"-20) or mounting holes**, and a manual that doesn't forbid pointing down (or at least has a ceiling-mount / image-flip mode).
+6. **Vents on the sides or back**, not on the lens face, so they stay clear when pointing down.
+7. **Auto/digital keystone can be switched off**; manual focus that stays put.
+8. **"Game mode" or low input lag** if mentioned (nice to have).
+9. **Easy returns** — test it pointing down over the table in the first week.
+
+#### Camera and table
+
+- **Webcam:** the existing webcam, on the same tripod/arm as the projector if
+  possible (so the two can't drift apart), looking straight down. Tracking
+  works best if the webcam lets focus, exposure and white balance be locked;
+  the weekend spike (`docs/testing/hardware-spike.md`) and later the in-app
+  diagnostics show whether it can. With a 1080p webcam the spike's 20–25 mm
+  markers are the likely minimum (§8.1 camera maths). The app works fully
+  without any camera.
+- **Table:** the existing table. A plain, light, matte surface (or a white
+  sheet/vinyl mat on top) gives the brightest, most even image.
+
+---
+
+## Optional upgrades (§8.1–§8.3)
+
+**Everything from here to the end of §8 is an optional upgrade.** The plan does
+not depend on any of it: no roadmap step requires buying hardware beyond the
+minimal setup above. It stays here as a reference in case the DM later wants
+brighter, sharper or better-contrast output, or IR tracking if the spike shows
+visible markers fail.
 
 **Prices are in CAD, before tax. Searched on 2026-12-02 from retailers that ship to Ontario.**
 Honesty note: the build environment's network blocks most Canadian retailer
@@ -310,7 +425,7 @@ Treat totals as ±15 % and check the live page before buying. Ontario HST (13 %)
 is added in the totals. Orders from outside Canada (Arducam, Commonlands) may
 add shipping, duties and broker fees.
 
-### 8.1 Geometry first: what the room dictates
+### 8.1 Optional upgrades — room geometry for short-throw projectors
 
 These numbers drive the projector choice more than brand or price.
 
@@ -339,7 +454,7 @@ These numbers drive the projector choice more than brand or price.
     - 15 mm is about 36 px, which is comfortable.
   - The weekend spike measures this for real.
 
-### 8.2 Parts list
+### 8.2 Optional upgrades — parts list
 
 The ✔ column says what the price is based on: **S** = search result for that retailer listing (not confirmed on the page), **E** = my estimate where no listing price was found.
 
@@ -384,7 +499,7 @@ DLP and laser models have better black levels than LCD. That matters for masking
 | Recommended | 10 m active USB 3 (Tripp Lite U330-10M) | $73–117 | [DigiKey.ca](https://www.digikey.ca/en/products/detail/eaton-tripp-lite/U330-10M-1/16161464) | S |
 | Both | 10 m fibre HDMI (RØDE HDMI-10; generic ≈ $40–70) | $96.99 | [AVShop.ca](https://www.avshop.ca/wire-amp-cable-video-cables-hdmi/rode-premium-fibre-optic-hdmi-cable-10m) | S |
 
-**Table PC.** Minimum spec:
+**Table PC (optional — the DM already has two suitable PCs, see §8.0).** Reference spec for a new one:
 - Windows 11 x64, 6–8 modern cores, 16 GB RAM (32 GB better)
 - **two display outputs** (DM monitor + projector)
 - 2+ USB 3 ports
@@ -397,7 +512,7 @@ Integrated graphics (Radeon 780M class) should handle 1080p maps, fog and a few 
 | Budget | Minisforum UM870 Slim | Ryzen 7 8745H (Radeon 780M), 32 GB, 1 TB, HDMI + 2× USB4 | $999 | [Best Buy](https://www.bestbuy.ca/en-ca/product/minisforum-um870-slim-mini-pc-amd-ryzen-7-8745h-32gb-ram-1tb-nvme-ssd/19206575) | S |
 | **Recommended** | Acer Nitro N60 (i5-14400F, **RTX 5060**, 16 GB, 1 TB). Add 16 GB RAM later if needed. | Discrete GPU with HDMI + DP | $1,199.99 | [Best Buy RTX 5060 desktops](https://www.bestbuy.ca/en-ca/s/gaming-pc-rtx-5060) (category page; exact listing not captured) | S |
 
-### 8.3 Totals (DM monitor not included)
+### 8.3 Optional upgrades — totals (DM monitor not included)
 
 | | Budget | Recommended |
 | --- | --- | --- |
@@ -413,7 +528,7 @@ Integrated graphics (Radeon 780M class) should handle 1080p maps, fog and a few 
 | Optional IR add-on (+HST) | + ≈ $190 | + ≈ $190 |
 | Optional 4K projector instead (TK710STi, +HST) | — | + ≈ $1,180 |
 
-**My recommendation:** buy the **cameras first** (C920s about $100 *and*, if the budget allows, a Brio). Run the weekend spike (`docs/testing/hardware-spike.md`) with whatever projector or TV you have, *then* buy the projector and mount. The spike decides whether IR parts are needed at all. The budget setup's mirror is extra DIY work and a safety concern over a table. If the budget stretches, the laser short-throw route (GT2000HDR) is simpler and safer.
+**If upgrading later:** buy the **cameras first** (C920s about $100 *and*, if the budget allows, a Brio). Run the weekend spike (`docs/testing/hardware-spike.md`) with whatever projector or TV you have, *then* buy the projector and mount. The spike decides whether IR parts are needed at all. The budget setup's mirror is extra DIY work and a safety concern over a table. If the budget stretches, the laser short-throw route (GT2000HDR) is simpler and safer.
 
 ---
 
@@ -507,10 +622,14 @@ Not verifiable:
 
 ## 10. Open questions for the DM
 
-These don't block approval; defaults in brackets are what the plan assumes.
+Answered by the DM on 2026-12-02. Where the DM isn't sure yet, the default in
+brackets stays in effect and can be changed later without rework (all scene
+data is in table-mm).
 
-1. Table play area size? [≈ 150 × 90 cm, i.e. 5 × 3 ft of 1-inch squares]
-2. Ceiling height above the table and projector mounting: hanging from the ceiling on a drop pole, or a stand at the side? [2.4 m ceiling; laser short-throw on a drop pole pointing down]
-3. Base sizes of your minis? [mostly 25 mm round, some 50 mm]
-4. Is a discrete-GPU table PC in budget? [yes — recommended setup]
-5. Will you paint/print markers on bases or prefer bases with IR LEDs if the spike shows it's needed? [markers first]
+| # | Question | DM's answer | What the plan assumes |
+| --- | --- | --- | --- |
+| 1 | Table play area size? | Not sure yet — keep the default. | [≈ 150 × 90 cm, i.e. 5 × 3 ft of 1-inch squares]. The usable area is whatever the projector covers (likely smaller with the budget projector, §8.0). |
+| 2 | Ceiling height and projector mounting? | A ~$100 budget projector pointing down from a tripod or arm, the existing webcam and the existing table. | The minimal setup in §8.0. Nothing in the plan may need extra hardware; everything else in §8 is an optional upgrade. |
+| 3 | Base sizes of your minis? | Not sure yet — keep the default. | [mostly 25 mm round, some 50 mm] |
+| 4 | Table PC? | Two Windows 11 PCs: **Alienware Aurora R8** (Intel i7, RTX 2060 6 GB, 16 GB RAM) is the **minimum target** and may become the dedicated table PC; **Ryzen 7 7700X / RX 7800 XT 16 GB / 32 GB** is the main PC used for testing now. | Performance targets must be met on the Aurora R8. The RTX 2060 has no AV1 hardware decode → the app warns when an AV1 video map is imported (§8.0, roadmap 1.3). |
+| 5 | Markers on bases, or IR LEDs? | Markers first; IR LEDs only if the spike says they're needed. | [markers first] (ADR-0006) |

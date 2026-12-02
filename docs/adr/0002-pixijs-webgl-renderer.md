@@ -1,6 +1,6 @@
 # ADR-0002 — PixiJS v8 (WebGL2, WebGPU later) as the 2D renderer
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Context
 
@@ -29,5 +29,5 @@ goes through a render-to-texture → perspective-warp pass (see ADR-0007).
 ## Consequences
 
 - MIT licence — free to depend on.
-- CI runners have no GPU (Chromium falls back to SwiftShader software rendering): screenshot tests are deterministic but **frame-rate numbers from CI are meaningless**. Performance acceptance is measured by an in-app benchmark on the table PC (see ARCHITECTURE §8).
+- CI runners have no GPU (Chromium falls back to SwiftShader software rendering): screenshot tests are deterministic but **frame-rate numbers from CI are meaningless**. Performance acceptance is measured by an in-app benchmark on the minimum-target table PC, the Aurora R8 with an RTX 2060 (see ARCHITECTURE §8.0).
 - The renderer is pure presentation: it receives a render model computed by the engine and never decides visibility (ADR-0003, ADR-0009).

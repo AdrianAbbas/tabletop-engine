@@ -19,14 +19,14 @@ Legend: ✅ straightforward · 🧪 experimental · 🔧 needs physical hardware
   Playwright (Electron mode); Python `services/vision` with uv + pytest;
   GitHub Actions running lint + both test suites.
   *Accept:* `pnpm dev` opens an empty DM window; `pnpm test` and `pytest` pass locally and in CI.
-- [ ] **0.2 Architecture document** ✅
+- [x] **0.2 Architecture document** ✅
   Write `docs/ARCHITECTURE.md` covering the spec's §19 items: feasibility,
   stack justification (with rejected alternatives), process/data-flow diagram,
   repo structure, hardware list with *current* prices (look them up),
   risk register, and an open-source VTT survey. **Verify every license by
   reading the project's actual LICENSE file**; note what can be reused vs only studied.
   Record key choices as ADRs in `docs/adr/`.
-  *Accept:* DM approves the doc before Milestone 1 starts.
+  *Accept:* DM approves the doc before Milestone 1 starts. — **Approved 2026-12-02.**
 
 ### Parallel hardware spike (DM does this, ~1 weekend) 🔧
 Before Milestone 3 is designed in detail, answer with real hardware:
@@ -55,12 +55,20 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   tokens or unpublished edits; player window survives display unplug/replug.
 - [ ] **1.3 Map rendering** ✅ — `packages/renderer` (shared by DM preview and
   player output): PNG/JPEG/WebP/GIF/MP4/WebM, seamless video loop, layers
-  (background / map / foreground), pan/zoom/rotate.
-  *Accept:* Playwright screenshot tests per format; 4K looping video at
-  ≥ 58 fps median on the dev machine (logged, not guessed).
+  (background / map / foreground), pan/zoom/rotate. Importing an **AV1** video
+  map shows a warning (the minimum-target RTX 2060 has no AV1 hardware decode;
+  suggest H.264/VP9) but still imports it.
+  In-app **benchmark scene** (fixed 4K video + grid + fog) that logs fps
+  percentiles to a file — CI has no GPU, so all fps acceptance checks use this
+  benchmark on the minimum-target PC (Aurora R8, ARCHITECTURE §8.0).
+  *Accept:* Playwright screenshot tests per format; AV1 warning test; 4K looping
+  video at ≥ 58 fps median in the benchmark scene on the Aurora R8 (🔧, logged, not guessed).
 - [ ] **1.4 Grid + physical calibration** ✅🔧 — square, hex, gridless; colour,
   opacity, size; calibrate px-per-inch on the real surface (drag a square to
-  match a ruler, then fine-tune).
+  match a ruler, then fine-tune). **Output warp:** 4-corner perspective
+  correction of the player output (the budget projector on a tripod won't be
+  perfectly square to the table; its own digital keystone stays off), plus
+  rotate and **rear-projection mirror** options.
   *Accept:* automated math tests; 🔧 DM measures 12 squares = 12 in ± 1 mm.
 - [ ] **1.5 Manual fog of war** ✅ — brush/eraser (adjustable), rect/circle/polygon
   reveal, re-fog, hide/reveal all, undo/redo, DM sees fog semi-transparent,
@@ -95,9 +103,14 @@ Before Milestone 3 is designed in detail, answer with real hardware:
 - [ ] **2.6 Attached lights** ✅ — lights follow tokens (later: tracked minis).
 - [ ] **2.7 Basic environment FX** ✅ — rain, snow, fog/mist on GPU; global or
   region-limited; respects fog of war.
-  *Milestone accept:* 6 tokens + 10 lights + 2 FX + 200 walls ≥ 58 fps on the table PC.
+  *Milestone accept:* 6 tokens + 10 lights + 2 FX + 200 walls ≥ 58 fps on the minimum-target PC (Aurora R8).
 
 ## Milestone 3 — Physical tabletop integration
+
+*Ordering:* 3.1–3.3 can start regardless of the hardware spike; the design of
+3.4 waits for the spike result (printed markers first; IR or IR-LED bases only
+if the spike shows they're needed). Everything must work with the DM's minimal
+setup (budget projector, existing webcam — ARCHITECTURE §8.0).
 
 - [ ] **3.1 Vision service + protocol** ✅ — Python process, WebSocket on
   localhost, versioned message schema in `packages/protocol`; heartbeat;
@@ -107,13 +120,17 @@ Before Milestone 3 is designed in detail, answer with real hardware:
 - [ ] **3.3 Camera↔projector calibration** 🧪🔧 — project patterns, solve table-plane
   homography; then Gray-code structured light to calibrate the projector as an
   inverse camera (needed for height/parallax later).
-- [ ] **3.4 Marker tracking** 🧪🔧 — ArUco/AprilTag (or IR approach, per spike);
+- [ ] **3.4 Marker tracking** 🧪🔧 — *design waits for the spike result.* ArUco/AprilTag (or IR approach, per spike);
   marker → character assignment; smoothing (One-Euro filter); hand-occlusion
   hold (keep last pose for N seconds); confidence states.
 - [ ] **3.5 Tracked positions drive tokens** ✅ — manual override always wins; per-token "tracking on/off".
-- [ ] **3.6 Projection masking** 🧪🔧 — final render layer only; per-object masks
-  with margin, opacity, feathering; height-aware footprint (cylinder model
-  projected from the projector's viewpoint); manual terrain masks.
+- [ ] **3.6a Planar projection masking** ✅🔧 — final render layer only;
+  per-object masks with margin, opacity, feathering, using the table-plane
+  homography only; manual terrain masks. (With the budget LCD projector, masks
+  dim minis rather than black them out — ARCHITECTURE §8.0.)
+- [ ] **3.6b Height-aware masking** 🧪🔧 — footprint from a cylinder model
+  projected from the projector's viewpoint; needs 3.3 phase 2 (procam model).
+  3.6a ships even if this one disappoints.
 - [ ] **3.7 Diagnostics** ✅ — camera view with overlays, latency, fps, detection
   rate, recording tool for regression fixtures.
   *Sim accept:* recorded-fixture tests, position error < 2 mm on synthetic data.

@@ -1,6 +1,6 @@
 # ADR-0004 — Canonical coordinates are table-plane millimetres
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Context
 

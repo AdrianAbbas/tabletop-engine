@@ -1,6 +1,6 @@
 # ADR-0005 — Computer vision in a separate Python/OpenCV process
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Context
 

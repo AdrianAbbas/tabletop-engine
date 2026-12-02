@@ -10,6 +10,20 @@ must work there: display selection, fullscreen player window, camera access,
 the bundled vision service and the installer. Development and CI also run on
 Linux, but Windows is the platform that ships.
 
+**DM's hardware (ARCHITECTURE §8.0 "Minimal setup"):** a ~$100 budget
+projector pointing down from a tripod or arm, the DM's existing webcam and
+existing table, printed markers (IR only if the hardware spike says so).
+**Never plan anything that needs extra hardware**; the rest of §8 is optional
+upgrades. Expect a dim, low-contrast (LCD) image of 720p–1080p native: masks
+dim minis rather than black them out, and the projector's own keystone stays
+off (the app's output warp corrects perspective).
+
+**Performance targets are met on the weaker PC:** Alienware Aurora R8
+(Intel i7, RTX 2060 6 GB, 16 GB RAM, Windows 11) — the minimum target and
+likely dedicated table PC. The DM's main PC (Ryzen 7 7700X, RX 7800 XT 16 GB,
+32 GB) is used for testing now; passing there doesn't count. The RTX 2060 has
+no AV1 hardware decode → the app warns when an AV1 video map is imported.
+
 **The DM is not a programmer and installs no dev tools.** All testing on the
 table PC happens with the Windows build that CI produces (see Commands → CI).
 Never ask the DM to run `pnpm`, `uv`, `git` or a terminal.

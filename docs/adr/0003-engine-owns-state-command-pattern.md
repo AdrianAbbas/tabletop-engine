@@ -1,6 +1,6 @@
 # ADR-0003 — Engine owns state; command pattern; filtered publish
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Context
 

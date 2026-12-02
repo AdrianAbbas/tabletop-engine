@@ -1,6 +1,6 @@
 # ADR-0006 — Pluggable tracking; fiducial markers first, IR as a spike-gated option
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Context
 

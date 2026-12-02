@@ -1,6 +1,6 @@
 # ADR-0011 — Windows-first packaging; the CI artifact is the only thing the DM installs
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Decision
 

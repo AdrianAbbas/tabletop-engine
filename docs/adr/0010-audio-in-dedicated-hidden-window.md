@@ -1,6 +1,6 @@
 # ADR-0010 — Audio via Web Audio in a dedicated hidden window
 
-**Status:** Proposed · **Date:** 2026-12-02
+**Status:** Accepted · **Date:** 2026-12-02 (accepted 2026-12-02 with step 0.2)
 
 ## Decision
 

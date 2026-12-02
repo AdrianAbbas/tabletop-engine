@@ -165,6 +165,22 @@ Branch: `main`
 
 ---
 
+## Session — M1.3 results + frame cap fix + Step 1.4 Grid + physical calibration (2026-12-02)
+
+Branch: `main`
+
+**Part 1 — M1.3 physical results + frame cap**
+- [x] Record the DM's M1.3 results in `docs/testing/M1.3-physical.md` (all checks OK on the main PC, 1920 × 1080
+      second screen) and the main-PC benchmark as `docs/testing/benchmarks/main-pc-2026-12-02.json`
+      (238.1 fps median, PASSED; Aurora R8 still pending)
+- [x] Frame cap: player + DM windows draw at most at their display's refresh rate and nothing while nothing changes;
+      only the benchmark runs uncapped (`packages/renderer/src/frame-pacer.ts`)
+- [x] Tests: `frame-pacer.test.ts` (240 Hz clock → ≤ 60 fps on a 59 Hz display, idle = 0 frames, benchmark uncapped),
+      display-manager refresh-rate tests, e2e `frame-rate.spec.ts`
+- [ ] Pushed without `[skip ci]`; CI green
+
+---
+
 ## Handoff (for the next session)
 
 **State:** Step **1.3 done** (map rendering), plus the fullscreen-size fix from the DM's M1.2 check. All work on

@@ -16,6 +16,8 @@ interface Props {
   tableMm: TableArea;
   /** Stop drawing (e.g. while the benchmark runs on the player output). */
   paused: boolean;
+  /** Refresh rate of the DM's display: the preview never draws faster. */
+  maxFps: number;
   onMapError(mapId: string, message: string): void;
 }
 
@@ -27,7 +29,7 @@ const ROTATE_STEP_DEG = 15;
  * buttons to rotate or fit. The gold frame is the area the player output covers.
  * The DM's camera never changes what the players see.
  */
-export function MapViewport({ scene, tableMm, paused, onMapError }: Props) {
+export function MapViewport({ scene, tableMm, paused, maxFps, onMapError }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [renderer, setRenderer] = useState<TableRenderer | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -98,10 +100,18 @@ export function MapViewport({ scene, tableMm, paused, onMapError }: Props) {
     renderer?.setScene(scene);
   }, [renderer, scene]);
   useEffect(() => {
-    if (!renderer) return;
-    if (paused) renderer.app.ticker.stop();
-    else renderer.app.ticker.start();
+    renderer?.setPaused(paused);
   }, [renderer, paused]);
+  useEffect(() => {
+    renderer?.setMaxFps(maxFps);
+  }, [renderer, maxFps]);
+  // For automated tests: how many frames the preview has drawn (set directly, no React re-render).
+  useEffect(() => {
+    if (!renderer) return;
+    const host = hostRef.current!;
+    const t = setInterval(() => (host.dataset['renders'] = String(renderer.stats().renders)), 250);
+    return () => clearInterval(t);
+  }, [renderer]);
 
   // Pan with any mouse button, zoom with the wheel (native listener: React's is passive).
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);

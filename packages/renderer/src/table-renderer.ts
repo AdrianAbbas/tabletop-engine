@@ -3,6 +3,7 @@ import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, Texture, VideoSource } from 'pixi.js';
 import { GifSource, GifSprite } from 'pixi.js/gif';
 import type { Grid, Layers, LayerId, PublishedMap } from '@tabletop/core';
+import { FramePacer } from './frame-pacer';
 import { mapFileKind } from './media';
 import { DEFAULT_VIEW, screenToWorld, type View } from './view';
 import { SeamlessLoop, type LoopStats, type LoopVideo } from './video-loop';
@@ -31,6 +32,12 @@ export interface TableRendererOptions {
   showGrid?: boolean;
   /** Called when a map's asset can't be loaded or played. */
   onMapError?(mapId: string, message: string): void;
+  /**
+   * Most frames per second to draw: the refresh rate of the display the
+   * canvas is on (see `frame-pacer.ts`). `null` = uncapped (benchmark only).
+   * Default 60.
+   */
+  maxFps?: number | null;
   /** Size of the drawing area in CSS px and the device-pixel ratio. */
   width: number;
   height: number;
@@ -51,6 +58,12 @@ export interface RendererStats {
   videoLoops: Record<string, LoopStats>;
   /** Per video map: decoder statistics (all copies added up). */
   videoQuality: Record<string, VideoQuality>;
+  /** Frames actually drawn since the renderer started. */
+  renders: number;
+  /** The frame cap in use (null = uncapped). */
+  maxFps: number | null;
+  /** Something animated (video, GIF) is on screen, so frames keep being drawn. */
+  animating: boolean;
 }
 
 const LAYER_ORDER: LayerId[] = ['background', 'map', 'foreground'];
@@ -65,6 +78,7 @@ class MapNode {
   #videos: HTMLVideoElement[] = [];
   #textures: Texture[] = [];
   #destroyed = false;
+  #animated = false;
   loaded = false;
 
   constructor(
@@ -72,6 +86,8 @@ class MapNode {
     private readonly url: string,
     private readonly onError: (message: string) => void,
     private readonly onLoaded: () => void,
+    /** Something visible changed (e.g. the loop switched video copies). */
+    private readonly onChanged: () => void,
   ) {
     this.#map = map;
     this.update(map);
@@ -86,6 +102,11 @@ class MapNode {
 
   get loop(): boolean {
     return this.#map.loop;
+  }
+
+  /** A loaded video or GIF: frames must keep being drawn. */
+  get animated(): boolean {
+    return this.loaded && this.#animated;
   }
 
   get loopStats(): LoopStats | null {
@@ -132,6 +153,7 @@ class MapNode {
     if (this.#destroyed || !this.#sprite) return;
     this.#sprite.texture = texture;
     this.#applySize();
+    this.onChanged();
   }
 
   async #load(): Promise<void> {
@@ -165,6 +187,7 @@ class MapNode {
       source.destroy();
       return;
     }
+    this.#animated = true;
     this.#setSprite(new GifSprite({ source, autoPlay: true, loop: true }));
   }
 
@@ -182,6 +205,7 @@ class MapNode {
       textures.set(v, tex);
     }
     const first = this.#videos[0]!;
+    this.#animated = true;
     this.#setSprite(new Sprite(textures.get(first)!));
     if (this.#map.loop) {
       this.#loop = new SeamlessLoop([first, this.#videos[1]!], (v) => this.#show(textures.get(v)!));
@@ -258,6 +282,9 @@ export class TableRenderer {
   #size = { width: 0, height: 0 };
   #loadedCount = 0;
   #showGrid: boolean;
+  readonly #pacer: FramePacer;
+  #raf = 0;
+  #destroyed = false;
 
   private constructor(app: Application, opts: TableRendererOptions) {
     this.app = app;
@@ -272,7 +299,16 @@ export class TableRenderer {
     this.#world.addChild(this.#grid);
     app.stage.addChild(this.#world);
     this.#size = { width: opts.width, height: opts.height };
+    this.#pacer = new FramePacer(opts.maxFps);
     this.#applyView();
+    // Pixi's own ticker would draw on every animation frame; we pace frames ourselves.
+    app.ticker.stop();
+    const frame = (now: number) => {
+      if (this.#destroyed) return;
+      if (this.#pacer.shouldRender(now)) app.render();
+      this.#raf = requestAnimationFrame(frame);
+    };
+    this.#raf = requestAnimationFrame(frame);
   }
 
   static async create(opts: TableRendererOptions): Promise<TableRenderer> {
@@ -287,6 +323,7 @@ export class TableRenderer {
       preference: 'webgl',
       powerPreference: 'high-performance',
       hello: false,
+      autoStart: false,
     });
     const canvas = app.canvas;
     canvas.style.display = 'block';
@@ -317,7 +354,42 @@ export class TableRenderer {
       const q = n.videoQuality;
       if (q) videoQuality[id] = q;
     }
-    return { loadedMaps: this.#loadedCount, videoLoops, videoQuality };
+    const p = this.#pacer.state;
+    return {
+      loadedMaps: this.#loadedCount,
+      videoLoops,
+      videoQuality,
+      renders: p.renders,
+      maxFps: p.maxFps,
+      animating: p.animating,
+    };
+  }
+
+  /** Frame cap: the refresh rate of the display the canvas is on; `null` = uncapped (benchmark only). */
+  setMaxFps(maxFps: number | null): void {
+    this.#pacer.setMaxFps(maxFps);
+  }
+
+  /** Stop drawing (e.g. while something else covers the canvas). */
+  setPaused(paused: boolean): void {
+    this.#pacer.setPaused(paused);
+  }
+
+  /** Draw again on the next allowed frame. */
+  invalidate(): void {
+    this.#pacer.invalidate();
+  }
+
+  #updateAnimating(): void {
+    let animating = false;
+    for (const n of this.#nodes.values()) {
+      if (n.animated) {
+        animating = true;
+        break;
+      }
+    }
+    this.#pacer.setAnimating(animating);
+    this.#pacer.invalidate();
   }
 
   /** Draw the grid (step 1.3: benchmark only; grid settings arrive in 1.4). */
@@ -378,7 +450,11 @@ export class TableRenderer {
             m,
             this.#opts.assetUrl(m.asset),
             (msg) => this.#opts.onMapError?.(m.id, msg),
-            () => this.#loadedCount++,
+            () => {
+              this.#loadedCount++;
+              this.#updateAnimating();
+            },
+            () => this.#pacer.invalidate(),
           );
           this.#nodes.set(m.id, node);
         }
@@ -386,6 +462,7 @@ export class TableRenderer {
       }
     }
     this.#drawGrid();
+    this.#updateAnimating();
   }
 
   #applyView(): void {
@@ -401,6 +478,7 @@ export class TableRenderer {
   /** Square grid over the visible area (grid settings and other grid types: step 1.4). */
   #drawGrid(): void {
     const g = this.#grid;
+    this.#pacer.invalidate();
     g.clear();
     const grid = this.#scene?.grid;
     if (!this.#showGrid || !grid || grid.type !== 'square') return;
@@ -427,6 +505,8 @@ export class TableRenderer {
   }
 
   destroy(): void {
+    this.#destroyed = true;
+    cancelAnimationFrame(this.#raf);
     for (const n of this.#nodes.values()) n.destroy();
     this.#nodes.clear();
     this.app.destroy({ removeView: true }, { children: true });

@@ -8,6 +8,7 @@ export * from './view';
 export * from './media';
 export * from './video-loop';
 export * from './frame-stats';
+export * from './frame-pacer';
 export { TableRenderer } from './table-renderer';
 export type { RenderScene, RendererStats, TableRendererOptions } from './table-renderer';
 export { measureMedia } from './media-dom';

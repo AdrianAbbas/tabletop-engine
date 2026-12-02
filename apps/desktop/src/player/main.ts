@@ -58,6 +58,7 @@ async function createRenderer(): Promise<TableRenderer | null> {
       width,
       height,
       resolution: dpr,
+      maxFps: info?.refreshHz ?? 60,
       assetUrl: (asset) =>
         asset.startsWith('tabletop-asset://')
           ? asset
@@ -105,8 +106,9 @@ function render() {
     }
     renderer.setView(playerView());
     if (!benchmark) renderer.setScene(sceneFromPayload());
-    if (patternOn) renderer.app.ticker.stop();
-    else renderer.app.ticker.start();
+    // In step with the display's refresh rate; only the benchmark runs uncapped.
+    renderer.setMaxFps(benchmark ? null : (info?.refreshHz ?? null) || 60);
+    renderer.setPaused(patternOn);
   } else if (!patternOn) {
     void ensureRenderer().then((r) => r && render());
   }
@@ -139,8 +141,10 @@ function updateDataset() {
     .filter((g): g is number => g !== null);
   output.dataset['videoMaxLoopGapMs'] = gaps.length ? String(Math.round(Math.max(...gaps))) : '';
   output.dataset['mapErrors'] = [...mapErrors.values()].join(' | ');
+  output.dataset['renders'] = String(stats?.renders ?? 0);
+  output.dataset['maxFps'] = String(stats?.maxFps ?? 'uncapped');
 }
-setInterval(updateDataset, 500);
+setInterval(updateDataset, 250);
 
 // --- Benchmark (roadmap 1.3): fixed 4K video + grid, frame times over N seconds.
 async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement> {

@@ -37,6 +37,7 @@ export function App() {
             scene={renderScene}
             tableMm={displays.tableMm}
             paused={benchmarkRunning}
+            maxFps={displays.dmRefreshHz}
             onMapError={onMapError}
           />
         )}

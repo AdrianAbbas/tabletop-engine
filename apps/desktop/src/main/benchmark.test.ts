@@ -43,6 +43,7 @@ const fs = {
   scaleFactor: 1,
   testPattern: false,
   tableMm: { width: 508, height: 285.75 },
+  refreshHz: 60,
 };
 
 describe('benchmark report', () => {
@@ -57,7 +58,7 @@ describe('benchmark report', () => {
     const t = new Date();
     const r = buildReport(
       measurement(16),
-      { mode: 'simulation', testPattern: false, tableMm: fs.tableMm },
+      { mode: 'simulation', testPattern: false, tableMm: fs.tableMm, refreshHz: 60 },
       system,
       t,
       t,

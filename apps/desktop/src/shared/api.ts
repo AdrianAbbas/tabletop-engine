@@ -62,6 +62,8 @@ export interface DisplayPanelState {
   testPattern: boolean;
   /** Size of the table area the player output covers, in mm (uncalibrated until step 1.4). */
   tableMm: TableArea;
+  /** Refresh rate of the display the DM window is on: the DM preview's frame cap. */
+  dmRefreshHz: number;
 }
 
 /**
@@ -89,8 +91,10 @@ export type OutputInfo =
       scaleFactor: number;
       testPattern: boolean;
       tableMm: TableArea;
+      /** The display's refresh rate: the player output never draws faster than this. */
+      refreshHz: number;
     }
-  | { mode: 'simulation'; testPattern: boolean; tableMm: TableArea };
+  | { mode: 'simulation'; testPattern: boolean; tableMm: TableArea; refreshHz: number };
 
 /** A map file copied into the session (see main/asset-store.ts). */
 export interface MapImport {

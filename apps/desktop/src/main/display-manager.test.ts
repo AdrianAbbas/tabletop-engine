@@ -21,6 +21,8 @@ const DM: DisplayLike = {
   bounds: { x: 0, y: 0, width: 2560, height: 1440 },
   size: { width: 2560, height: 1440 },
   scaleFactor: 1.5,
+  // The DM's main PC: a fast gaming monitor next to a 59 Hz projector (M1.3 benchmark).
+  displayFrequency: 240,
 };
 const PROJECTOR: DisplayLike = {
   id: 2,
@@ -28,6 +30,7 @@ const PROJECTOR: DisplayLike = {
   bounds: { x: 2560, y: 0, width: 1920, height: 1080 },
   size: { width: 1920, height: 1080 },
   scaleFactor: 1,
+  displayFrequency: 59,
 };
 
 class FakeScreen {
@@ -225,12 +228,35 @@ describe('DisplayManager', () => {
       scaleFactor: 1,
       testPattern: false,
       tableMm: { width: 508, height: 285.75 },
+      refreshHz: 59,
     });
     expect(saved.at(-1)).toEqual({
       selected: { id: 2, name: 'BenQ Projector', widthPx: 1920, heightPx: 1080 },
       simulation: false,
     });
     expect(lastStatus()).toBe('fullscreen');
+  });
+
+  it("frame caps: the player output gets its own display's refresh rate, not the DM monitor's", () => {
+    const m = make();
+    m.select(2);
+    expect(m.outputInfo()).toMatchObject({ mode: 'fullscreen', refreshHz: 59 });
+    // The DM preview is capped at the DM monitor's rate.
+    expect(m.getState().dmRefreshHz).toBe(240);
+    // Simulation opens on the DM's display, so it uses that rate.
+    m.setSimulation(true);
+    expect(m.outputInfo()).toMatchObject({ mode: 'simulation', refreshHz: 240 });
+  });
+
+  it('frame caps: an unknown refresh rate counts as 60 Hz', () => {
+    screen.displays = [
+      { ...DM, displayFrequency: 0 },
+      { ...PROJECTOR, displayFrequency: undefined },
+    ];
+    const m = make();
+    m.select(2);
+    expect(m.outputInfo()).toMatchObject({ refreshHz: 60 });
+    expect(m.getState().dmRefreshHz).toBe(60);
   });
 
   it('reopens on the remembered display at startup', () => {

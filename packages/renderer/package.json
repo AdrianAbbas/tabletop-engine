@@ -16,6 +16,7 @@
     ".": "./src/index.ts",
     "./media": "./src/media.ts",
     "./view": "./src/view.ts",
-    "./frame-stats": "./src/frame-stats.ts"
+    "./frame-stats": "./src/frame-stats.ts",
+    "./frame-pacer": "./src/frame-pacer.ts"
   }
 }

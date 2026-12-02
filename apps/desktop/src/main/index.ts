@@ -48,6 +48,8 @@ const allowDmDisplay = !app.isPackaged && process.env['TABLETOP_E2E_ALLOW_DM_DIS
 // E2E only: a shorter benchmark and a throw-away results folder.
 const e2eBenchmarkMs = app.isPackaged ? NaN : Number(process.env['TABLETOP_E2E_BENCHMARK_MS']);
 const e2eBenchmarkDir = app.isPackaged ? undefined : process.env['TABLETOP_E2E_BENCHMARK_DIR'];
+// E2E only: pretend every display refreshes at this rate (checks the frame cap).
+const e2eRefreshHz = app.isPackaged ? NaN : Number(process.env['TABLETOP_E2E_REFRESH_HZ']);
 
 /** Files shipped with the app: sample maps and the benchmark video. */
 const resourcesDir = app.isPackaged
@@ -172,6 +174,7 @@ async function start(): Promise<void> {
     setInterval: (fn, ms) => setInterval(fn, ms),
     clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
     allowDmDisplay,
+    refreshHzOverride: Number.isFinite(e2eRefreshHz) ? e2eRefreshHz : undefined,
   });
 
   engine.onDmSnapshot((s) => sendToDm('engine:snapshot', s));

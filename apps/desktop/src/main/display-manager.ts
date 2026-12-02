@@ -10,6 +10,7 @@ import type {
   SavedDisplay,
 } from '../shared/api';
 import { coversDisplay, displayPixelSize, shownDisplaySize } from '../shared/output-size';
+import { sanitizeRefreshHz } from '@tabletop/renderer/frame-pacer';
 import { OutputFitter } from './output-fit';
 
 /**
@@ -38,6 +39,8 @@ export interface DisplayLike {
   bounds: Rect;
   size: { width: number; height: number };
   scaleFactor: number;
+  /** Refresh rate in Hz as the OS reports it (0 or missing if unknown). */
+  displayFrequency?: number;
 }
 
 export type ScreenEvent = 'display-added' | 'display-removed' | 'display-metrics-changed';
@@ -102,6 +105,8 @@ export interface DisplayManagerDeps {
    * the fullscreen size.
    */
   allowDmDisplay?: boolean;
+  /** Test hook (e2e only): pretend every display refreshes at this rate. */
+  refreshHzOverride?: number;
 }
 
 /** Wait for the OS to settle display changes before reopening the window. */
@@ -202,7 +207,15 @@ export class DisplayManager {
       output: this.#outputCheck(),
       testPattern: this.#testPattern,
       tableMm: this.tableMm(),
+      dmRefreshHz: this.#refreshHz(this.#dmDisplay()),
     };
+  }
+
+  /** A display's refresh rate (60 if the OS doesn't say): the frame cap for windows on it. */
+  #refreshHz(d: DisplayLike | null | undefined): number {
+    const o = this.#deps.refreshHzOverride;
+    if (o !== undefined && Number.isFinite(o) && o > 0) return o;
+    return sanitizeRefreshHz(d?.displayFrequency);
   }
 
   /** The table area the player output covers (uncalibrated; see `TableArea`). */
@@ -373,7 +386,13 @@ export class DisplayManager {
   }
 
   #simulationInfo(): OutputInfo {
-    return { mode: 'simulation', testPattern: this.#testPattern, tableMm: this.tableMm() };
+    return {
+      mode: 'simulation',
+      testPattern: this.#testPattern,
+      tableMm: this.tableMm(),
+      // The simulation window opens on the DM's display.
+      refreshHz: this.#refreshHz(this.#dmDisplay()),
+    };
   }
 
   #fullscreenInfo(d: DisplayLike): OutputInfo {
@@ -387,6 +406,7 @@ export class DisplayManager {
       scaleFactor: d.scaleFactor,
       testPattern: this.#testPattern,
       tableMm: this.tableMm(),
+      refreshHz: this.#refreshHz(d),
     };
   }
 

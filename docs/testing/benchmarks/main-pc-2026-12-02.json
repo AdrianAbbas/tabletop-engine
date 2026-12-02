@@ -1,0 +1,20 @@
+{
+  "kind": "tabletop-engine-benchmark-record",
+  "source": "Numbers reported by the DM from the app's benchmark file (transcribed; the raw file with per-frame times was not attached).",
+  "date": "2026-12-02",
+  "pc": "DM's main PC (Ryzen 7 7700X, Radeon RX 7800 XT 16 GB, 32 GB RAM, Windows) — comparison only, not the minimum target",
+  "build": "step 1.3 (CI run 46828997401)",
+  "scene": "4K (3840 × 2160) 30 fps H.264 looping video covering the output + 1-inch grid, 60 s",
+  "output": { "mode": "fullscreen", "display": "second screen, 1920 × 1080", "refreshHz": 59 },
+  "frames": {
+    "fpsMedian": 238.1,
+    "fps1Low": 232.6,
+    "maxFrameMs": 5.1
+  },
+  "video": { "droppedFrames": 0, "maxLoopGapMs": 33.3 },
+  "verdict": { "requiredMedian": 58, "passed": true },
+  "notes": [
+    "238 fps on a 59 Hz display: rendering was not capped to the display. Fixed after this run: normal use is now capped at the display's refresh rate (and draws nothing while nothing changes); only the benchmark runs uncapped, so this number stays comparable.",
+    "The roadmap 1.3 fps acceptance only counts on the Aurora R8 (RTX 2060). That run is still pending."
+  ]
+}

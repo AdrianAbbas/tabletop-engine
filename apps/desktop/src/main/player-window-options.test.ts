@@ -19,6 +19,7 @@ const info = {
   scaleFactor: 1.25,
   testPattern: false,
   tableMm: { width: 406.4, height: 228.6 },
+  refreshHz: 60,
 };
 
 describe('playerWindowOptions', () => {
@@ -53,7 +54,12 @@ describe('playerWindowOptions', () => {
       {
         mode: 'simulation',
         near: PROJECTOR,
-        outputInfo: { mode: 'simulation', testPattern: false, tableMm: { width: 1, height: 1 } },
+        outputInfo: {
+          mode: 'simulation',
+          testPattern: false,
+          tableMm: { width: 1, height: 1 },
+          refreshHz: 60,
+        },
       },
       'p',
       true,

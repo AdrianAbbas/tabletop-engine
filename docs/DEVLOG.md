@@ -37,6 +37,21 @@ Branch: `step-0.1-scaffold`
 
 ---
 
+## Session — Step 0.2 Architecture document (2026-12-02)
+
+Branch: `main` (step-0.1-scaffold fast-forward merged into `main`; work directly on `main` from now on)
+
+- [x] Merge `step-0.1-scaffold` into `main` and push
+- [ ] `docs/ARCHITECTURE.md`: feasibility, stack, architecture, repo structure, milestone plan + acceptance, risks
+- [ ] `docs/adr/` — ADRs for the key decisions
+- [ ] Hardware list with current CAD prices (Ontario-shipping retailers, links)
+- [ ] Open-source VTT survey with licenses verified from each LICENSE file
+- [ ] `docs/testing/hardware-spike.md` — plain-English weekend camera test guide
+- [ ] Final push without `[skip ci]`; CI green
+- [ ] Handoff updated. **0.2 stays unticked in the roadmap until the DM approves the doc.**
+
+---
+
 ## Handoff (for the next session)
 
 **State:** Step 0.1 done and ticked. Work is on branch `step-0.1-scaffold`

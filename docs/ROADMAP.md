@@ -47,7 +47,7 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   (campaign, scene, map, grid, fog, layers), command pattern with undo/redo,
   table coordinates in millimetres. No DOM imports.
   *Accept:* unit tests for every command incl. undo/redo round-trips.
-- [ ] **1.2 Engine + two windows** ✅ — main-process engine owns state; DM window;
+- [x] **1.2 Engine + two windows** ✅ — main-process engine owns state; DM window;
   player window chosen by display ID, borderless fullscreen, no cursor/menus;
   "simulation" mode shows player output in a normal window.
   `publish()` builds the player payload and strips DM-only data.

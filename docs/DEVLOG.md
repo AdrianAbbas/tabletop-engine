@@ -103,8 +103,8 @@ Branch: `main`
 - [x] Part 3 — display manager: pick display (name + resolution), remembered; borderless fullscreen player; unplug/replug handling; simulation window
 - [x] Part 4 — DM window controls, player test pattern, e2e tests (payload over real IPC, simulation window)
 - [x] `docs/testing/M1.2-physical.md`
-- [ ] Final push without `[skip ci]`; CI green
-- [ ] Tick 1.2 in the roadmap; handoff updated
+- [x] Final push without `[skip ci]`; CI green (run 46819249237: Linux app ✓, vision ✓, Windows e2e 4/4 + build ✓, no flakes)
+- [x] Tick 1.2 in the roadmap; handoff updated
 
 ---
 
@@ -124,7 +124,7 @@ Branch: `main`
 
 ## Handoff (for the next session)
 
-**State:** Step **1.2 done** (engine + two windows) — see the 1.2 session above for CI status. All work on
+**State:** Step **1.2 done** (engine + two windows), ticked after green CI (run 46819249237). All work on
 `main`. Next is **1.3 Map rendering** (or 0.3 if the DM asks). Do only the step the DM asks for.
 🔧 Pending: the DM runs `docs/testing/M1.2-physical.md` with the projector/TV; record results there.
 

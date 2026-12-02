@@ -74,7 +74,8 @@ jobs:
       - name: Build
         run: pnpm build
       - name: E2E tests on Windows (Playwright + Electron)
-        run: pnpm test:e2e
+        run: pnpm test:e2e --retries=0 --workers=1
+        timeout-minutes: 8
       - name: Package Windows app
         if: false
         run: pnpm dist:win

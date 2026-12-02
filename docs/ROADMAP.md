@@ -53,7 +53,7 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   `publish()` builds the player payload and strips DM-only data.
   *Accept:* test asserts the player payload never contains DM notes, hidden
   tokens or unpublished edits; player window survives display unplug/replug.
-- [ ] **1.3 Map rendering** ✅ — `packages/renderer` (shared by DM preview and
+- [x] **1.3 Map rendering** ✅ — `packages/renderer` (shared by DM preview and
   player output): PNG/JPEG/WebP/GIF/MP4/WebM, seamless video loop, layers
   (background / map / foreground), pan/zoom/rotate. Importing an **AV1** video
   map shows a warning (the minimum-target RTX 2060 has no AV1 hardware decode;
@@ -63,6 +63,8 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   benchmark on the minimum-target PC (Aurora R8, ARCHITECTURE §8.0).
   *Accept:* Playwright screenshot tests per format; AV1 warning test; 4K looping
   video at ≥ 58 fps median in the benchmark scene on the Aurora R8 (🔧, logged, not guessed).
+  — *Ticked 2026-12-02 after green CI (run 46828997401). 🔧 Pending: the DM's benchmark files from the
+  Aurora R8 and main PC (`docs/testing/M1.3-physical.md`); the fps target is unverified until then.*
 - [ ] **1.4 Grid + physical calibration** ✅🔧 — square, hex, gridless; colour,
   opacity, size; calibrate px-per-inch on the real surface (drag a square to
   match a ruler, then fine-tune). **Output warp:** 4-corner perspective

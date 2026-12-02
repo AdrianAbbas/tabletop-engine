@@ -159,7 +159,9 @@ Branch: `main`
       samples, test pattern, viewport, benchmark)
 - [x] `docs/testing/M1.3-physical.md`
 - [x] Pushed with `[skip ci]` (`47833eb`)
-- [ ] Final push without `[skip ci]`; CI green; tick 1.3
+- [x] Final push without `[skip ci]`; CI green (run 46828997401: Linux app ✓ (e2e 20/20), vision ✓, Windows e2e 18/18 +
+      build ✓, no flakes; loop gap 31–33 ms on both)
+- [x] Tick 1.3 in the roadmap (🔧 benchmark on the Aurora R8 still pending)
 
 ---
 

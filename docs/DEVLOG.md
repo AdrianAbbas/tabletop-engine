@@ -84,11 +84,11 @@ Branch: `main`
 - [x] Pushed with `[skip ci]` (docs only)
 
 **Part 2 — step 1.1 core scene model**
-- [ ] Versioned zod schemas: campaign, scene, map, grid, fog, layers (table-mm)
-- [ ] Command pattern with undo/redo (history)
-- [ ] Commands for every editable part of the model
-- [ ] Unit tests for every command incl. undo/redo round-trips
-- [ ] Local: lint, typecheck, Vitest
+- [x] Versioned zod schemas: campaign, scene, map, grid, fog, layers (table-mm) + migration runner
+- [x] Command pattern with undo/redo (`applyCommand` returns new state + inverse; `History`)
+- [x] Commands for every editable part of the model (18 types incl. `batch`)
+- [x] Unit tests for every command incl. undo/redo round-trips (a coverage test fails if a command type has none)
+- [x] Local: lint ✓, typecheck ✓, Vitest 71/71 ✓
 - [ ] Final push without `[skip ci]`; CI green
 - [ ] Tick 1.1 in the roadmap (only after CI green)
 

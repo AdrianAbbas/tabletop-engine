@@ -108,45 +108,58 @@ Branch: `main`
 
 ---
 
+### Notes (step 1.2)
+
+- Local: lint ✓, typecheck ✓, Vitest 103/103 ✓ (new: publish 6, engine 6, display manager 18, settings 2),
+  Playwright e2e 4/4 ✓ (Linux, xvfb).
+- Xvfb can't fake a second monitor, so fullscreen-on-another-display and unplug/replug are covered by
+  `display-manager.test.ts` with a fake screen/window, and physically by `docs/testing/M1.2-physical.md` (🔧).
+- The DM's own display is not selectable (a cursorless fullscreen window would cover the DM screen);
+  on a single-screen PC use simulation mode.
+
+---
+
 ## Handoff (for the next session)
 
-**State:** Step 0.2 **approved** by the DM and ticked. Step **1.1 done** (core scene model), CI green.
-All work is on `main` (no feature branches). Next is **1.2 Engine + two windows** — or 0.3 (spike tool,
-delivered inside the Windows app) if the DM asks for it first. Do only the step the DM asks for.
+**State:** Step **1.2 done** (engine + two windows) — see the 1.2 session above for CI status. All work on
+`main`. Next is **1.3 Map rendering** (or 0.3 if the DM asks). Do only the step the DM asks for.
+🔧 Pending: the DM runs `docs/testing/M1.2-physical.md` with the projector/TV; record results there.
 
-**DM's hardware (new, see ARCHITECTURE §8.0 and CLAUDE.md):** ~$100 budget projector pointing down from a
-tripod/arm, existing webcam and table, printed markers. Never plan anything needing extra hardware.
-Performance targets are met on the **Aurora R8 (RTX 2060 6 GB, 16 GB)**; the main PC (RX 7800 XT) is only for
-testing. RTX 2060 has no AV1 decode → AV1 import warning is part of roadmap 1.3. Output warp + rear-projection
-mirror is now part of 1.4; benchmark scene part of 1.3; 3.6 split into 3.6a/3.6b; 3.4 waits for the spike.
+**DM's hardware:** see CLAUDE.md / ARCHITECTURE §8.0 (budget projector, existing webcam; targets on the
+Aurora R8 / RTX 2060).
 
-**Core model (`packages/core`) — what 1.2 builds on:**
-- State = `CampaignState { campaign, scenes: Record<id, Scene> }`; everything in table-mm. Schemas are
-  `strictObject` (unknown fields rejected) with `schemaVersion: 1`; load files via `parseSceneDocument` /
-  `parseCampaignDocument` (runs `SCENE_MIGRATIONS` / `CAMPAIGN_MIGRATIONS`, refuses newer versions).
-- Commands are plain serialisable objects (`CommandSchema`, zod-validated — safe to receive over IPC).
-  `applyCommand(state, cmd)` never mutates; returns `{ state, inverse }`. `History` does execute/undo/redo
-  (limit 500). `batch` = one undo step, all-or-nothing.
-- Commands: `campaign.update`, `scene.create|delete|update|move|setActive`, `grid.update`, `layer.update`,
-  `map.add|remove|update|move`, `fog.setEnabled|addOperation|removeOperation|reset|replace`, `batch`.
-  Adding a command: add its schema in `commands/schema.ts`, a case in `commands/apply.ts`, and a round-trip
-  test using `cmd({...})` in `commands.test.ts` — the coverage test fails otherwise.
-- Fog is a vector operation list (reveal/hide rect/circle/polygon/brush-stroke) over an initial
-  hidden/revealed state. Step 1.5 rasterises it; a later schema version may add a raster snapshot to
-  compact long lists (needs a migration).
-- `Scene.notes` is DM-only — 1.2's `publish()` must strip it (along with hidden tokens etc. later).
-- Not in 1.1 by design: tokens, walls, lights (Milestone 2), calibration profiles (1.4), live poses (M3).
-- `packages/core` has no DOM/Node lib types (`types: []`): no `structuredClone`/`crypto` there; ids are
-  supplied by the caller. Tests use `clone()` from `src/test-fixtures.ts`.
+**What 1.2 built (what 1.3 builds on):**
+- `packages/core/src/publish.ts`: `publish(state, revision) → PlayerPayload`. Allow-list copy of the active
+  scene (id, background colour, grid, layers, visible maps on visible layers without names, fog), validated by
+  the strict `PlayerPayloadSchema`. Stripped: scene name + notes, map names, hidden maps, maps on hidden layers,
+  other scenes. `publish.test.ts` has `ALLOWED_PATHS` — a new payload field must be added there on purpose.
+  **Milestone 2 tokens/walls/lights must go through this same filter** (hidden tokens, HP, walls-as-data stay out).
+- `apps/desktop/src/main/engine.ts` (`Engine`, no Electron imports): owns `History`; `execute()` zod-validates
+  untrusted commands from IPC; edits change the working state only; `publish()` sends to players. Each launch
+  starts with an empty "Untitled campaign" (storage is 1.6).
+- `apps/desktop/src/main/display-manager.ts` (`DisplayManager`, no Electron imports): display list (name +
+  native resolution), selection saved in `<userData>/settings.json` (`settings.ts`, atomic write), statuses
+  off/fullscreen/waiting/blocked-dm-display/closed-by-user/simulation. Unplug → window closed at once; replug
+  → reopened after 500 ms settle; saved display matched by id, then by unique name + resolution; watchdog (1 s)
+  and move/resize events close the window if it leaves its display. Simulation window wins over the display
+  choice; closing it turns simulation off. `player-window.ts` is the Electron side (borderless, `setFullScreen`,
+  `showInactive`, `backgroundThrottling: false`, no menu, DevTools off when packaged).
+- IPC (`src/shared/api.ts` types; channels checked by sender): DM preload `window.tabletop` = `engine.*`
+  (getSnapshot/execute/undo/redo/publish/onSnapshot) + `displays.*`; player preload `window.tabletopPlayer` =
+  `onPayload` / `onOutputInfo` only (receive-only). Two preloads (`out/preload/dm.cjs`, `player.cjs`) — they must
+  not share runtime code (sandboxed preloads can't load chunks); share types only.
+- Renderer build: root `src`, pages `out/renderer/dm/` and `out/renderer/player/`.
+- Player page (`src/player/`) currently draws only the **test pattern** (canvas 2D, 96 px "uncalibrated" inch
+  grid, edge border, display name/resolution). It already receives and keeps the payload (`data-revision` on the
+  canvas for tests). **1.3 replaces the test pattern with the PixiJS renderer drawing the payload.**
+- The DM UI has no scene editing or Publish button yet (no dead buttons); e2e drives `window.tabletop.engine`.
+- E2E: `tests/e2e/helpers.ts` launches with `TABLETOP_USER_DATA=<tmp dir>` (isolated settings). The payload
+  test spies on `webContents.send` of the player window in the main process.
 
-**Things to know:**
-- Target OS is Windows. The DM tests only the CI artifact `TabletopEngine-Windows`
-  (portable `.exe`, unsigned — SmartScreen shows "Windows protected your PC" → More info → Run anyway).
-- Electron 45 fetches its binary lazily on first launch; nothing to approve in pnpm.
-- TypeScript pinned to ~6.0 until typescript-eslint supports TS 7. zod is v4 (`zod@^4.6`).
-- Running Electron as root (cloud containers) needs `--no-sandbox`; the e2e test
-  adds it on Linux, and `electron-vite dev --noSandbox` works for dev.
-- `packages/protocol` and `services/vision` each test that their `PROTOCOL_VERSION`
-  matches the other's; bump both together.
-- Prettier ignores `*.md` and `docs/`, so doc-only commits can't break lint.
-- CI has no GPU (SwiftShader): never use CI fps numbers as acceptance; see ARCHITECTURE §5/§7.
+**Known limitations:** real multi-display/unplug behaviour unverified until the DM's 🔧 check; if Windows moves
+the window onto the DM monitor before any event arrives, it can show there for a split second before closing
+(only player content, never DM data). Map asset file names of *visible* maps are sent to the player (needed to load them).
+
+**Things to know (unchanged):** DM tests only the CI artifact `TabletopEngine-Windows` (unsigned portable exe).
+Electron as root needs `--no-sandbox` (e2e adds it). TS pinned ~6.0; zod v4. `PROTOCOL_VERSION` bump both sides.
+Prettier ignores `*.md`/`docs/`. CI has no GPU — no fps acceptance from CI.

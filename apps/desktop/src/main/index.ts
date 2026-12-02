@@ -1,12 +1,35 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  protocol,
+  screen,
+  shell,
+  type IpcMainInvokeEvent,
+} from 'electron';
 import { createCampaignState } from '@tabletop/core';
 import type {
+  BenchmarkMeasurement,
+  BenchmarkOutcome,
+  BenchmarkRequest,
   DmInvokeChannel,
+  MapImport,
   PlayerHello,
   PlayerInvokeChannel,
   PlayerSendChannel,
 } from '../shared/api';
+import { ASSET_SCHEME, AssetStore, assetUrl, type ImportedAsset } from './asset-store';
+import {
+  BENCHMARK_DURATION_MS,
+  BENCHMARK_VIDEO,
+  BENCHMARK_WARMUP_MS,
+  buildReport,
+  saveReport,
+  systemBasics,
+  type SystemInfo,
+} from './benchmark';
 import { DisplayManager, type ScreenEvent, type ScreenLike } from './display-manager';
 import { Engine } from './engine';
 import { isValidMeasurement } from './output-fit';
@@ -22,6 +45,32 @@ if (userDataOverride) app.setPath('userData', userDataOverride);
 // E2E only (ignored in the packaged app): CI machines have one screen, so let
 // the fullscreen-size test put the player window on the DM's display.
 const allowDmDisplay = !app.isPackaged && process.env['TABLETOP_E2E_ALLOW_DM_DISPLAY'] === '1';
+// E2E only: a shorter benchmark and a throw-away results folder.
+const e2eBenchmarkMs = app.isPackaged ? NaN : Number(process.env['TABLETOP_E2E_BENCHMARK_MS']);
+const e2eBenchmarkDir = app.isPackaged ? undefined : process.env['TABLETOP_E2E_BENCHMARK_DIR'];
+
+/** Files shipped with the app: sample maps and the benchmark video. */
+const resourcesDir = app.isPackaged
+  ? process.resourcesPath
+  : join(import.meta.dirname, '../../resources');
+const SAMPLES = {
+  image: join(resourcesDir, 'samples', 'sample-dungeon.jpg'),
+  video: join(resourcesDir, 'samples', 'sample-water-loop.webm'),
+};
+
+// Map files are served to both windows from a custom scheme (see asset-store.ts).
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: ASSET_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true,
+    },
+  },
+]);
 
 function loadPage(win: BrowserWindow, page: 'dm' | 'player'): void {
   if (isDev) {
@@ -74,7 +123,19 @@ function screenAdapter(): ScreenLike {
   };
 }
 
-function start(): void {
+function toMapImport(a: ImportedAsset): MapImport {
+  return { ...a, url: assetUrl(a.asset) };
+}
+
+async function start(): Promise<void> {
+  const assets = new AssetStore(join(app.getPath('userData'), 'session-assets'), {
+    [BENCHMARK_VIDEO]: join(resourcesDir, 'benchmark', BENCHMARK_VIDEO),
+  });
+  await assets.init();
+  protocol.handle(ASSET_SCHEME, (req) =>
+    assets.serve(req.url, req.method, req.headers.get('range')),
+  );
+
   // No storage yet (roadmap 1.6): every launch starts with an empty campaign.
   const engine = new Engine(createCampaignState({ id: 'unsaved', name: 'Untitled campaign' }));
   const dm = createDmWindow();
@@ -140,6 +201,105 @@ function start(): void {
   });
   handleDm('displays:setSimulation', (on) => displays.setSimulation(on === true));
   handleDm('displays:reopenPlayer', () => displays.reopen());
+  handleDm('displays:setTestPattern', (on) => displays.setTestPattern(on === true));
+
+  handleDm('maps:importFile', async () => {
+    const picked = await dialog.showOpenDialog(dm, {
+      title: 'Add map',
+      properties: ['openFile'],
+      filters: [
+        {
+          name: 'Maps (images and videos)',
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm'],
+        },
+      ],
+    });
+    if (picked.canceled || picked.filePaths.length === 0) return null;
+    return toMapImport(await assets.importFile(picked.filePaths[0]!));
+  });
+  handleDm('maps:importSample', async (which) => {
+    if (which !== 'image' && which !== 'video') throw new Error('unknown sample map');
+    return toMapImport(await assets.importFile(SAMPLES[which]));
+  });
+
+  // --- Benchmark: runs in the player window, results saved next to the DM's documents.
+  let benchmarkRunning = false;
+  let benchmarkDone: ((m: BenchmarkMeasurement) => void) | null = null;
+  handleDm('benchmark:run', async (): Promise<BenchmarkOutcome> => {
+    if (benchmarkRunning) throw new Error('the benchmark is already running');
+    const info = displays.outputInfo();
+    if (!displays.hasPlayerWindow() || !info) {
+      throw new Error(
+        'Open the player window first: choose the table display (or turn on simulation mode).',
+      );
+    }
+    benchmarkRunning = true;
+    try {
+      const durationMs = Number.isFinite(e2eBenchmarkMs) ? e2eBenchmarkMs : BENCHMARK_DURATION_MS;
+      const warmupMs = Number.isFinite(e2eBenchmarkMs) ? 200 : BENCHMARK_WARMUP_MS;
+      const request: BenchmarkRequest = {
+        videoUrl: assetUrl(BENCHMARK_VIDEO, 'builtin'),
+        durationMs,
+        warmupMs,
+      };
+      const startedAt = new Date();
+      const result = new Promise<BenchmarkMeasurement>((resolve, reject) => {
+        benchmarkDone = resolve;
+        setTimeout(
+          () => reject(new Error('the player window did not finish the benchmark')),
+          durationMs + warmupMs + 60_000,
+        );
+      });
+      displays.sendToPlayer('player:benchmark', request);
+      const measurement = await result;
+      if (!measurement.ok) throw new Error(measurement.error ?? 'the benchmark failed');
+      const report = buildReport(measurement, info, await systemInfo(info), startedAt, new Date());
+      const dir =
+        e2eBenchmarkDir ?? join(app.getPath('documents'), 'Tabletop Engine', 'benchmarks');
+      const file = await saveReport(dir, report);
+      return {
+        file,
+        fpsMedian: report.frames.fpsMedian,
+        fps1Low: report.frames.fps1Low,
+        passed: report.verdict.passed,
+      };
+    } finally {
+      benchmarkRunning = false;
+      benchmarkDone = null;
+    }
+  });
+  handleDm('benchmark:showFile', (file) => {
+    if (typeof file === 'string') shell.showItemInFolder(file);
+  });
+
+  async function systemInfo(
+    info: NonNullable<ReturnType<typeof displays.outputInfo>>,
+  ): Promise<SystemInfo> {
+    const gpu = (await app.getGPUInfo('complete').catch(() => null)) as {
+      gpuDevice?: unknown;
+    } | null;
+    const selected = displays.getState().status;
+    const d =
+      selected.kind === 'fullscreen'
+        ? screen.getAllDisplays().find((x) => x.id === selected.display.id)
+        : undefined;
+    return {
+      appVersion: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      ...systemBasics(),
+      gpuDevices: gpu?.gpuDevice ?? null,
+      gpuFeatureStatus: app.getGPUFeatureStatus(),
+      display:
+        info.mode === 'fullscreen'
+          ? {
+              name: info.displayName,
+              refreshHz: d?.displayFrequency ?? null,
+              scaleFactor: info.scaleFactor,
+            }
+          : null,
+    };
+  }
 
   const playerHello: PlayerInvokeChannel = 'player:hello';
   ipcMain.handle(playerHello, (e): PlayerHello => {
@@ -151,6 +311,13 @@ function start(): void {
   ipcMain.on(playerMeasured, (e, size: unknown) => {
     if (!displays.isPlayerSender(e.sender.id) || !isValidMeasurement(size)) return;
     displays.reportMeasured(e.sender.id, size);
+  });
+
+  const playerBenchmarkResult: PlayerSendChannel = 'player:benchmarkResult';
+  ipcMain.on(playerBenchmarkResult, (e, m: BenchmarkMeasurement) => {
+    if (!displays.isPlayerSender(e.sender.id) || !benchmarkDone) return;
+    if (typeof m !== 'object' || m === null || !Array.isArray(m.frameTimesMs)) return;
+    benchmarkDone(m);
   });
 
   for (const ev of ['moved', 'move'] as const) dm.on(ev as 'move', () => displays.dmWindowMoved());

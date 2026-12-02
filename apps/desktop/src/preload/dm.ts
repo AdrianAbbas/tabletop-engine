@@ -27,7 +27,16 @@ const api: DmApi = {
     select: (id) => invoke('displays:select', id),
     setSimulation: (on) => invoke('displays:setSimulation', on),
     reopenPlayer: () => invoke('displays:reopenPlayer'),
+    setTestPattern: (on) => invoke('displays:setTestPattern', on),
     onState: (l) => subscribe('displays:state', l),
+  },
+  maps: {
+    importFile: () => invoke('maps:importFile'),
+    importSample: (which) => invoke('maps:importSample', which),
+  },
+  benchmark: {
+    run: () => invoke('benchmark:run'),
+    showFile: (file) => invoke('benchmark:showFile', file),
   },
 };
 

@@ -138,50 +138,82 @@ Branch: `main`
       compensation (`output-fit.ts`); DM window + test pattern show display vs canvas size, red on mismatch
 - [x] Regression tests: unit (options, fitter, mixed-scale displays, fractional sizes) + e2e: real fullscreen and
       exact size on Windows CI; size reporting at 100/125/150 % on Linux (forced scale factors are bogus on Windows)
-- [ ] Pushed on its own; CI green
+- [x] Pushed on its own; CI green (run 46828008014 on `fb379d4`; Windows e2e: real fullscreen, exact size. One rerun:
+      the first Windows attempt died installing pnpm — registry timeout, before any of our code ran)
+
+**Part 2 — step 1.3 map rendering**
+- [x] `packages/renderer`: `TableRenderer` (PixiJS v8) — background / map / foreground layers, image (PNG/JPEG/WebP),
+      animated GIF (`pixi.js/gif`), MP4/WebM video maps; view maths (pan/zoom/rotate, table-mm ↔ screen);
+      square grid (benchmark only until 1.4)
+- [x] Seamless video loop: two alternating `<video>` copies (`video-loop.ts`), measured gap at the loop point
+      = one frame (33 ms at 30 fps, e2e)
+- [x] Map files: `AssetStore` copies imports to `<userData>/session-assets/<uuid>.<ext>` (cleared each launch until
+      1.6), served as `tabletop-asset://` with HTTP range + CORS
+- [x] AV1 detection (MP4 `stsd` / WebM `CodecID`) → warning on import, map still imported
+- [x] Player: renders the published payload; DM toggle "Show test pattern"; simulation window shows the whole table area
+- [x] DM window: Add map… / sample image / sample video, map list (layer, remove), layer visibility, Publish,
+      map viewport (drag pan, wheel zoom, rotate ±15°, Fit table, gold frame = player output)
+- [x] Benchmark: 60 s fixed 4K H.264 loop + 1-inch grid on the player output → JSON in Documents\Tabletop Engine\benchmarks
+- [x] Sample maps made here (procedural dungeon JPEG, 4 s seamless water-loop VP9) + test fixtures (`scripts/make-media.sh`)
+- [x] Tests: Vitest 168, Playwright 20 locally (per-format pixel checks + Linux screenshot baselines, layers, AV1, loop,
+      samples, test pattern, viewport, benchmark)
+- [x] `docs/testing/M1.3-physical.md`
+- [ ] Push with `[skip ci]`; final push without; CI green; tick 1.3
 
 ---
 
 ## Handoff (for the next session)
 
-**State:** Step **1.2 done** (engine + two windows), ticked after green CI (run 46819249237). All work on
-`main`. Next is **1.3 Map rendering** (or 0.3 if the DM asks). Do only the step the DM asks for.
-🔧 Pending: the DM runs `docs/testing/M1.2-physical.md` with the projector/TV; record results there.
+**State:** Step **1.3 done** (map rendering), plus the fullscreen-size fix from the DM's M1.2 check. All work on
+`main`. Next is **1.4 Grid + physical calibration** (or 0.3 if the DM asks). Do only the step the DM asks for.
+🔧 Pending: the DM runs `docs/testing/M1.3-physical.md` (includes re-checking the fullscreen fix at different
+Windows scales and the benchmark on both PCs) and sends the two `benchmark-*.json` files; record them there.
+The 1.3 fps acceptance (≥ 58 fps median on the Aurora R8) is only met once that benchmark file says so.
 
 **DM's hardware:** see CLAUDE.md / ARCHITECTURE §8.0 (budget projector, existing webcam; targets on the
 Aurora R8 / RTX 2060).
 
-**What 1.2 built (what 1.3 builds on):**
-- `packages/core/src/publish.ts`: `publish(state, revision) → PlayerPayload`. Allow-list copy of the active
-  scene (id, background colour, grid, layers, visible maps on visible layers without names, fog), validated by
-  the strict `PlayerPayloadSchema`. Stripped: scene name + notes, map names, hidden maps, maps on hidden layers,
-  other scenes. `publish.test.ts` has `ALLOWED_PATHS` — a new payload field must be added there on purpose.
-  **Milestone 2 tokens/walls/lights must go through this same filter** (hidden tokens, HP, walls-as-data stay out).
-- `apps/desktop/src/main/engine.ts` (`Engine`, no Electron imports): owns `History`; `execute()` zod-validates
-  untrusted commands from IPC; edits change the working state only; `publish()` sends to players. Each launch
-  starts with an empty "Untitled campaign" (storage is 1.6).
-- `apps/desktop/src/main/display-manager.ts` (`DisplayManager`, no Electron imports): display list (name +
-  native resolution), selection saved in `<userData>/settings.json` (`settings.ts`, atomic write), statuses
-  off/fullscreen/waiting/blocked-dm-display/closed-by-user/simulation. Unplug → window closed at once; replug
-  → reopened after 500 ms settle; saved display matched by id, then by unique name + resolution; watchdog (1 s)
-  and move/resize events close the window if it leaves its display. Simulation window wins over the display
-  choice; closing it turns simulation off. `player-window.ts` is the Electron side (borderless, `setFullScreen`,
-  `showInactive`, `backgroundThrottling: false`, no menu, DevTools off when packaged).
-- IPC (`src/shared/api.ts` types; channels checked by sender): DM preload `window.tabletop` = `engine.*`
-  (getSnapshot/execute/undo/redo/publish/onSnapshot) + `displays.*`; player preload `window.tabletopPlayer` =
-  `onPayload` / `onOutputInfo` only (receive-only). Two preloads (`out/preload/dm.cjs`, `player.cjs`) — they must
-  not share runtime code (sandboxed preloads can't load chunks); share types only.
-- Renderer build: root `src`, pages `out/renderer/dm/` and `out/renderer/player/`.
-- Player page (`src/player/`) currently draws only the **test pattern** (canvas 2D, 96 px "uncalibrated" inch
-  grid, edge border, display name/resolution). It already receives and keeps the payload (`data-revision` on the
-  canvas for tests). **1.3 replaces the test pattern with the PixiJS renderer drawing the payload.**
-- The DM UI has no scene editing or Publish button yet (no dead buttons); e2e drives `window.tabletop.engine`.
-- E2E: `tests/e2e/helpers.ts` launches with `TABLETOP_USER_DATA=<tmp dir>` (isolated settings). The payload
-  test spies on `webContents.send` of the player window in the main process.
+**Fullscreen player window (don't regress):** `player-window-options.ts` — frameless, `thickFrame` on (real
+Windows fullscreen = the monitor's exact physical rect at any scale; without it Electron fakes fullscreen with
+DIP bounds) and **`resizable: true`** (`resizable: false` makes Electron pin min/max size, inflated on Windows by
+the 7 px invisible borders → 1934 × 1087). Safety net: the player page reports its measured device-pixel size
+(`player:measured`), `DisplayManager` + `output-fit.ts` refit/cover on mismatch (max 4 attempts), the test pattern
+and DM panel show display vs canvas size (red on mismatch). `shared/output-size.ts` accepts the two neighbouring
+whole pixels when DIP × scale isn't whole. Chromium's `--force-device-scale-factor` is bogus on Windows (double
+scaling) — only use it on Linux.
 
-**Known limitations:** real multi-display/unplug behaviour unverified until the DM's 🔧 check; if Windows moves
-the window onto the DM monitor before any event arrives, it can show there for a split second before closing
-(only player content, never DM data). Map asset file names of *visible* maps are sent to the player (needed to load them).
+**What 1.3 built (what 1.4 builds on):**
+- `packages/renderer`: `TableRenderer.create({container, width, height, resolution, assetUrl, onMapError})`,
+  `setScene(RenderScene | null)` (= published scene shape: background colour, layers, maps, grid),
+  `setView({centerMm, pxPerMm, rotationDeg})`, `resize()`, `setShowGrid()`, `stats()`, `gpuDescription()`.
+  World container = table-mm; layers background/map/foreground; grid Graphics above the maps (square only, drawn
+  only when `showGrid` — 1.4 adds grid display/settings and should switch it on from the scene's grid).
+  `view.ts` (pure maths, `UNCALIBRATED_PX_PER_MM` = 96 px/in — 1.4 replaces with calibration and adds the output
+  warp/mirror as the last step), `video-loop.ts` (`SeamlessLoop`), `frame-stats.ts`, `media.ts`.
+  Needs `import 'pixi.js/unsafe-eval'` (our CSP forbids eval) — already in `table-renderer.ts`.
+- Table area = player display's DIP size at 96 px/in, centred on (0, 0) (`DisplayManager.tableMm()`, default
+  1920 × 1080 if no display). Fullscreen player view = `DEFAULT_VIEW`; simulation fits the table area into the window.
+  New maps are sized "contain" into the table area.
+- Assets: `main/asset-store.ts` (session folder, random names so the payload never carries DM file names; range
+  requests; `builtin` host for the benchmark video). **1.6 must move this into the campaign's `assets/` folder.**
+  Map names (= original file names) stay DM-only.
+- Video maps: `loop: true` on import; two `<video>` copies alternate (no seek on screen). GIFs decode all frames
+  up front (`GifSource`) — very large GIF maps use a lot of memory.
+- `main/video-codec.ts`: AV1/H.264/HEVC/VP9/VP8 detection; `AV1_WARNING` text.
+- Benchmark: `main/benchmark.ts` (report + save), player `runBenchmark()`; DM preview pauses while it runs. Fog
+  joins the benchmark scene in 1.5 (roadmap says video + grid + fog).
+- DM UI: `dm/App.tsx` + `ScenePanel`, `MapViewport` (DM camera only, never published), `PlayerToolsPanel`,
+  `PlayerDisplayPanel`. The e2e test `dm-window.spec.ts` lists every control by name — update it when adding one.
+- Resources shipped next to the exe (`electron-builder.yml` `extraResources`): `resources/samples/`,
+  `resources/benchmark/benchmark-4k.mp4` (5.6 MB). Regenerate all media with `scripts/make-media.sh`.
+- E2E hooks (ignored when packaged): `TABLETOP_E2E_ALLOW_DM_DISPLAY`, `TABLETOP_E2E_BENCHMARK_MS`,
+  `TABLETOP_E2E_BENCHMARK_DIR`. Map file dialog is mocked in tests via `dialog.showOpenDialog`.
+  Screenshot baselines exist for Linux only (`maps.spec.ts-snapshots/`); every platform also checks pixel colours.
+
+**Known limitations:** maps aren't real size yet (1.4); no grid on normal maps yet (1.4); imports are forgotten on
+quit (1.6); GIF memory as above; fullscreen size on real mixed-scale multi-monitor setups only verified by the
+unit tests until the DM's M1.3 check; the fps target is unverified until the DM's Aurora R8 benchmark.
+The stray remote branch `debug-dpi-probe` (temporary CI probe) could not be deleted from this session's proxy.
 
 **Things to know (unchanged):** DM tests only the CI artifact `TabletopEngine-Windows` (unsigned portable exe).
 Electron as root needs `--no-sandbox` (e2e adds it). TS pinned ~6.0; zod v4. `PROTOCOL_VERSION` bump both sides.

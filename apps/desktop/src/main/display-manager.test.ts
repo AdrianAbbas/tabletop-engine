@@ -223,6 +223,8 @@ describe('DisplayManager', () => {
       dipWidth: 1920,
       dipHeight: 1080,
       scaleFactor: 1,
+      testPattern: false,
+      tableMm: { width: 508, height: 285.75 },
     });
     expect(saved.at(-1)).toEqual({
       selected: { id: 2, name: 'BenQ Projector', widthPx: 1920, heightPx: 1080 },
@@ -567,5 +569,28 @@ describe('DisplayManager', () => {
       expect(w.fitActions).toEqual([]);
       expect(output()).toBeNull();
     });
+  });
+
+  it('test pattern toggle goes to the player window and is not remembered', () => {
+    const m = make();
+    m.select(2);
+    const w = open()[0]!;
+    expect(states.at(-1)!.testPattern).toBe(false);
+    m.setTestPattern(true);
+    expect(w.sent.at(-1)).toEqual([
+      'player:outputInfo',
+      expect.objectContaining({ testPattern: true }),
+    ]);
+    expect(states.at(-1)!.testPattern).toBe(true);
+    expect(JSON.stringify(saved)).not.toContain('testPattern');
+  });
+
+  it('table area: the chosen display at 96 px per inch, else a 1920 × 1080 screen', () => {
+    const m = make();
+    expect(m.tableMm()).toEqual({ width: 508, height: 285.75 });
+    screen.displays = [DM, { ...PROJECTOR, size: { width: 1280, height: 720 } }];
+    m.select(2);
+    expect(m.tableMm().width).toBeCloseTo(338.667, 3);
+    expect(m.tableMm().height).toBeCloseTo(190.5, 6);
   });
 });

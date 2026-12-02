@@ -58,6 +58,20 @@ export interface DisplayPanelState {
   status: PlayerStatus;
   /** Fullscreen only: does the player window's drawable area exactly match the display? */
   output: OutputCheck | null;
+  /** The player shows the setup test pattern instead of the map (DM toggle; not remembered). */
+  testPattern: boolean;
+  /** Size of the table area the player output covers, in mm (uncalibrated until step 1.4). */
+  tableMm: TableArea;
+}
+
+/**
+ * The part of the table the player output covers, in table-mm, centred on
+ * (0, 0). Until calibration (roadmap 1.4) it assumes 96 px per inch at the
+ * display's Windows-scaled size; without a chosen display, a 1920 × 1080 one.
+ */
+export interface TableArea {
+  width: number;
+  height: number;
 }
 
 /** Shown by the player test pattern so the DM can tell which screen it is on. */
@@ -73,8 +87,65 @@ export type OutputInfo =
       dipHeight: number;
       /** Windows scale setting of that display (1.25 = 125 %). */
       scaleFactor: number;
+      testPattern: boolean;
+      tableMm: TableArea;
     }
-  | { mode: 'simulation' };
+  | { mode: 'simulation'; testPattern: boolean; tableMm: TableArea };
+
+/** A map file copied into the session (see main/asset-store.ts). */
+export interface MapImport {
+  asset: string;
+  /** URL both windows load it from. */
+  url: string;
+  fileName: string;
+  media: 'image' | 'video';
+  codec: string | null;
+  /** E.g. the AV1 warning. The map is imported anyway. */
+  warnings: string[];
+}
+
+export type SampleMap = 'image' | 'video';
+
+/** Sent to the player to run the benchmark scene. */
+export interface BenchmarkRequest {
+  videoUrl: string;
+  /** How long to measure, after a short warm-up. */
+  durationMs: number;
+  warmupMs: number;
+}
+
+/** What the player measured (the main process adds system info and saves it). */
+export interface BenchmarkMeasurement {
+  ok: boolean;
+  error?: string;
+  frameTimesMs: number[];
+  video: {
+    widthPx: number;
+    heightPx: number;
+    loops: number;
+    maxLoopGapMs: number | null;
+    frameMs: number | null;
+    droppedFrames: number;
+    totalFrames: number;
+  } | null;
+  output: {
+    cssWidth: number;
+    cssHeight: number;
+    devicePixelRatio: number;
+    widthPx: number;
+    heightPx: number;
+  };
+  gpu: string | null;
+  pixiVersion: string;
+}
+
+export interface BenchmarkOutcome {
+  /** The saved results file. */
+  file: string;
+  fpsMedian: number;
+  fps1Low: number;
+  passed: boolean;
+}
 
 /** The player canvas's drawable size as measured by the player page, in device pixels. */
 export interface MeasuredOutput {
@@ -108,7 +179,18 @@ export interface DmApi {
     select(displayId: number | null): Promise<DisplayPanelState>;
     setSimulation(on: boolean): Promise<DisplayPanelState>;
     reopenPlayer(): Promise<DisplayPanelState>;
+    setTestPattern(on: boolean): Promise<DisplayPanelState>;
     onState(listener: (state: DisplayPanelState) => void): () => void;
+  };
+  maps: {
+    /** Opens a file picker; null if the DM cancelled. */
+    importFile(): Promise<MapImport | null>;
+    importSample(which: SampleMap): Promise<MapImport>;
+  };
+  benchmark: {
+    /** Runs the 60 s benchmark scene on the player window and saves the results. */
+    run(): Promise<BenchmarkOutcome>;
+    showFile(file: string): Promise<void>;
   };
 }
 
@@ -118,6 +200,8 @@ export interface PlayerApi {
   onOutputInfo(listener: (info: OutputInfo) => void): () => void;
   /** Reports the canvas's measured size so the main process can check the window fits the display. */
   reportMeasuredSize(size: MeasuredOutput): void;
+  onBenchmark(listener: (request: BenchmarkRequest) => void): () => void;
+  reportBenchmark(result: BenchmarkMeasurement): void;
 }
 
 /** IPC channel names. Preloads repeat them as literals checked against these types. */
@@ -130,12 +214,17 @@ export type DmInvokeChannel =
   | 'displays:getState'
   | 'displays:select'
   | 'displays:setSimulation'
-  | 'displays:reopenPlayer';
+  | 'displays:reopenPlayer'
+  | 'displays:setTestPattern'
+  | 'maps:importFile'
+  | 'maps:importSample'
+  | 'benchmark:run'
+  | 'benchmark:showFile';
 export type DmEventChannel = 'engine:snapshot' | 'displays:state';
 export type PlayerInvokeChannel = 'player:hello';
 /** Player → main, fire-and-forget. Carries only the canvas size. */
-export type PlayerSendChannel = 'player:measured';
-export type PlayerEventChannel = 'player:payload' | 'player:outputInfo';
+export type PlayerSendChannel = 'player:measured' | 'player:benchmarkResult';
+export type PlayerEventChannel = 'player:payload' | 'player:outputInfo' | 'player:benchmark';
 
 export interface PlayerHello {
   payload: PlayerPayload;

@@ -12,3 +12,9 @@ win:
     - target: portable
       arch: [x64]
   artifactName: TabletopEngine-${version}-portable.exe
+# Sample maps and the benchmark video, next to the app (process.resourcesPath).
+extraResources:
+  - from: resources/samples
+    to: samples
+  - from: resources/benchmark
+    to: benchmark

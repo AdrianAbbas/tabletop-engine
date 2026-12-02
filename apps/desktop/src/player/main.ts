@@ -1,33 +1,122 @@
 import type { PlayerPayload } from '@tabletop/core';
-import type { OutputInfo } from '../shared/api';
+import {
+  coverSize,
+  DEFAULT_VIEW,
+  fitRect,
+  PIXI_VERSION,
+  TableRenderer,
+  type RenderScene,
+} from '@tabletop/renderer';
+import type { BenchmarkMeasurement, BenchmarkRequest, OutputInfo } from '../shared/api';
 import { drawTestPattern, type PixelSize } from './test-pattern';
 
-const canvas = document.getElementById('output') as HTMLCanvasElement | null;
-if (!canvas) throw new Error('#output canvas missing from index.html');
+/**
+ * The player output. Draws the published payload with the shared PixiJS
+ * renderer, or (DM toggle) the setup test pattern, or the benchmark scene.
+ * It only ever receives the filtered player payload (roadmap 1.2).
+ */
+const output = document.getElementById('output') as HTMLDivElement;
+const stage = document.getElementById('stage') as HTMLDivElement;
+const pattern = document.getElementById('pattern') as HTMLCanvasElement;
+const message = document.getElementById('message') as HTMLParagraphElement;
 
 let info: OutputInfo | null = null;
-// Kept for the map renderer (roadmap 1.3). Until then the player shows only
-// the test pattern.
 let payload: PlayerPayload | null = null;
-/** The canvas's exact size in device pixels, as laid out by the browser. */
+/** The output's exact size in device pixels, as laid out by the browser. */
 let measured: PixelSize = fallbackSize();
 let reported = '';
+let renderer: TableRenderer | null = null;
+let benchmark: { scene: RenderScene } | null = null;
+const mapErrors = new Map<string, string>();
 
 function fallbackSize(): PixelSize {
   const dpr = window.devicePixelRatio || 1;
   return {
-    widthPx: Math.round(canvas!.clientWidth * dpr),
-    heightPx: Math.round(canvas!.clientHeight * dpr),
+    widthPx: Math.round(output.clientWidth * dpr),
+    heightPx: Math.round(output.clientHeight * dpr),
   };
 }
 
+function cssSize() {
+  const dpr = window.devicePixelRatio || 1;
+  return { width: measured.widthPx / dpr, height: measured.heightPx / dpr, dpr };
+}
+
+let creating: Promise<TableRenderer | null> | null = null;
+
+/** Starts the renderer once (it is async); every caller gets the same one. */
+function ensureRenderer(): Promise<TableRenderer | null> {
+  creating ??= createRenderer();
+  return creating;
+}
+
+async function createRenderer(): Promise<TableRenderer | null> {
+  const { width, height, dpr } = cssSize();
+  try {
+    renderer = await TableRenderer.create({
+      container: stage,
+      width,
+      height,
+      resolution: dpr,
+      assetUrl: (asset) =>
+        asset.startsWith('tabletop-asset://')
+          ? asset
+          : `tabletop-asset://session/${encodeURIComponent(asset)}`,
+      onMapError: (id, msg) => {
+        mapErrors.set(id, msg);
+        updateDataset();
+      },
+    });
+  } catch (e) {
+    message.hidden = false;
+    message.textContent = `The map display could not start (${e instanceof Error ? e.message : String(e)}). Is the graphics driver up to date?`;
+  }
+  return renderer;
+}
+
+function sceneFromPayload(): RenderScene | null {
+  const s = payload?.scene;
+  if (!s) return null;
+  return { backgroundColor: s.backgroundColor, layers: s.layers, maps: s.maps, grid: s.grid };
+}
+
+/** Fullscreen: table-mm at the uncalibrated 96 px/in. Simulation: the whole table area, scaled to fit. */
+function playerView() {
+  const { width, height } = cssSize();
+  if (info?.mode === 'simulation') {
+    return fitRect({ center: { x: 0, y: 0 }, ...info.tableMm }, { width, height }, 0, 0);
+  }
+  return DEFAULT_VIEW;
+}
+
+function showPattern(): boolean {
+  return !benchmark && (info?.testPattern ?? false);
+}
+
 function render() {
-  const { lines, sizeOk } = drawTestPattern(canvas!, info, measured);
+  const patternOn = showPattern();
+  pattern.hidden = !patternOn;
+  stage.style.visibility = patternOn ? 'hidden' : 'visible';
+  const { lines, sizeOk } = drawTestPattern(pattern, info, measured, patternOn);
+  if (renderer) {
+    const { width, height, dpr } = cssSize();
+    if (renderer.size.width !== width || renderer.size.height !== height) {
+      renderer.resize(width, height, dpr);
+    }
+    renderer.setView(playerView());
+    if (!benchmark) renderer.setScene(sceneFromPayload());
+    if (patternOn) renderer.app.ticker.stop();
+    else renderer.app.ticker.start();
+  } else if (!patternOn) {
+    void ensureRenderer().then((r) => r && render());
+  }
   // For automated tests (not visible).
-  canvas!.dataset['label'] = lines.join(' | ');
-  canvas!.dataset['measured'] = `${measured.widthPx}x${measured.heightPx}`;
-  canvas!.dataset['sizeOk'] = sizeOk === null ? 'unknown' : String(sizeOk);
-  canvas!.dataset['revision'] = String(payload?.revision ?? -1);
+  output.dataset['label'] = lines.join(' | ');
+  output.dataset['measured'] = `${measured.widthPx}x${measured.heightPx}`;
+  output.dataset['sizeOk'] = sizeOk === null ? 'unknown' : String(sizeOk);
+  output.dataset['revision'] = String(payload?.revision ?? -1);
+  output.dataset['mode'] = benchmark ? 'benchmark' : patternOn ? 'test-pattern' : 'map';
+  updateDataset();
 
   const key = `${measured.widthPx}x${measured.heightPx}@${window.devicePixelRatio}`;
   if (key !== reported) {
@@ -39,6 +128,125 @@ function render() {
   }
 }
 
+function updateDataset() {
+  const stats = renderer?.stats();
+  output.dataset['loadedMaps'] = String(stats?.loadedMaps ?? 0);
+  output.dataset['videoLoops'] = String(
+    Object.values(stats?.videoLoops ?? {}).reduce((n, s) => n + s.loops, 0),
+  );
+  const gaps = Object.values(stats?.videoLoops ?? {})
+    .map((s) => s.maxGapMs)
+    .filter((g): g is number => g !== null);
+  output.dataset['videoMaxLoopGapMs'] = gaps.length ? String(Math.round(Math.max(...gaps))) : '';
+  output.dataset['mapErrors'] = [...mapErrors.values()].join(' | ');
+}
+setInterval(updateDataset, 500);
+
+// --- Benchmark (roadmap 1.3): fixed 4K video + grid, frame times over N seconds.
+async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement> {
+  const r = await ensureRenderer();
+  const { width, height, dpr } = cssSize();
+  const fail = (error: string): BenchmarkMeasurement => ({
+    ok: false,
+    error,
+    frameTimesMs: [],
+    video: null,
+    output: { cssWidth: width, cssHeight: height, devicePixelRatio: dpr, ...measured },
+    gpu: r?.gpuDescription() ?? null,
+    pixiVersion: PIXI_VERSION,
+  });
+  if (!r) return fail('the map display could not start (no WebGL?)');
+  const table = info?.tableMm ?? { width: 508, height: 285.75 };
+  const size = coverSize({ width: 3840, height: 2160 }, table);
+  const scene: RenderScene = {
+    backgroundColor: '#000000',
+    layers: {
+      background: { visible: true, opacity: 1 },
+      map: { visible: true, opacity: 1 },
+      foreground: { visible: true, opacity: 1 },
+    },
+    maps: [
+      {
+        id: 'benchmark-video',
+        layer: 'map',
+        media: 'video',
+        asset: req.videoUrl,
+        centerMm: { x: 0, y: 0 },
+        widthMm: size.width,
+        heightMm: size.height,
+        rotationDeg: 0,
+        opacity: 1,
+        loop: true,
+      },
+    ],
+    grid: {
+      type: 'square',
+      sizeMm: 25.4,
+      originMm: { x: 0, y: 0 },
+      color: '#000000',
+      opacity: 0.6,
+      lineWidthMm: 0.5,
+    },
+  };
+  benchmark = { scene };
+  mapErrors.delete('benchmark-video');
+  r.setScene(null);
+  r.setScene(scene);
+  r.setShowGrid(true);
+  render();
+  try {
+    // Wait for the video to load (up to 30 s).
+    const t0 = performance.now();
+    while (r.stats().loadedMaps < 1) {
+      const err = mapErrors.get('benchmark-video');
+      if (err) return fail(`the benchmark video could not play: ${err}`);
+      if (performance.now() - t0 > 30_000) return fail('the benchmark video did not load');
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    await new Promise((res) => setTimeout(res, req.warmupMs));
+    const before = r.stats().videoQuality['benchmark-video'];
+    const frameTimesMs: number[] = [];
+    await new Promise<void>((resolve) => {
+      let last: number | null = null;
+      const end = performance.now() + req.durationMs;
+      const tick = (now: number) => {
+        if (last !== null) frameTimesMs.push(now - last);
+        last = now;
+        if (now >= end) resolve();
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const stats = r.stats();
+    const q = stats.videoQuality['benchmark-video'];
+    const loop = stats.videoLoops['benchmark-video'];
+    return {
+      ok: true,
+      frameTimesMs,
+      video: q
+        ? {
+            widthPx: q.widthPx,
+            heightPx: q.heightPx,
+            loops: loop?.loops ?? 0,
+            maxLoopGapMs: loop?.maxGapMs ?? null,
+            frameMs: loop?.frameMs ?? null,
+            droppedFrames: q.droppedFrames - (before?.droppedFrames ?? 0),
+            totalFrames: q.totalFrames - (before?.totalFrames ?? 0),
+          }
+        : null,
+      output: { cssWidth: width, cssHeight: height, devicePixelRatio: dpr, ...measured },
+      gpu: r.gpuDescription(),
+      pixiVersion: PIXI_VERSION,
+    };
+  } finally {
+    benchmark = null;
+    r.setShowGrid(false);
+    r.setScene(null);
+    mapErrors.delete('benchmark-video');
+    render();
+  }
+}
+
 window.tabletopPlayer.onOutputInfo((i) => {
   info = i;
   document.title =
@@ -47,13 +255,30 @@ window.tabletopPlayer.onOutputInfo((i) => {
 });
 window.tabletopPlayer.onPayload((p) => {
   payload = p;
+  for (const id of mapErrors.keys()) {
+    if (!p.scene?.maps.some((m) => m.id === id)) mapErrors.delete(id);
+  }
   render();
+});
+window.tabletopPlayer.onBenchmark((req) => {
+  void runBenchmark(req).then(
+    (m) => window.tabletopPlayer.reportBenchmark(m),
+    (e: unknown) =>
+      window.tabletopPlayer.reportBenchmark({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+        frameTimesMs: [],
+        video: null,
+        output: { cssWidth: 0, cssHeight: 0, devicePixelRatio: 1, ...measured },
+        gpu: null,
+        pixiVersion: PIXI_VERSION,
+      }),
+  );
 });
 
 const observer = new ResizeObserver((entries) => {
-  const entry = entries[0];
-  const box = entry?.devicePixelContentBoxSize?.[0];
-  // devicePixelContentBoxSize is the exact number of device pixels the canvas
+  const box = entries[0]?.devicePixelContentBoxSize?.[0];
+  // devicePixelContentBoxSize is the exact number of device pixels the output
   // covers (no rounding of CSS px × scale), so it is what we compare.
   measured = box
     ? { widthPx: Math.round(box.inlineSize), heightPx: Math.round(box.blockSize) }
@@ -61,11 +286,8 @@ const observer = new ResizeObserver((entries) => {
   render();
 });
 try {
-  observer.observe(canvas, { box: 'device-pixel-content-box' });
+  observer.observe(output, { box: 'device-pixel-content-box' });
 } catch {
-  observer.observe(canvas);
+  observer.observe(output);
 }
-window
-  .matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
-  .addEventListener('change', render);
 render();

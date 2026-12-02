@@ -84,7 +84,11 @@ function publishMap(map: MapItem): PublishedMap {
   };
 }
 
-function publishScene(scene: Scene): PublishedScene {
+/**
+ * The player's view of one scene (visible maps on visible layers, no DM-only
+ * fields). Also used by the DM preview so it shows what players will see.
+ */
+export function publishScene(scene: Scene): PublishedScene {
   const layers = scene.layers;
   return {
     id: scene.id,

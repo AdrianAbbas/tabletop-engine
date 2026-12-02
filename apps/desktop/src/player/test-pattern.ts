@@ -52,13 +52,15 @@ export function drawTestPattern(
   canvas: HTMLCanvasElement,
   info: OutputInfo | null,
   size: PixelSize,
+  visible = true,
 ): PatternText {
   const dpr = window.devicePixelRatio || 1;
   const w = size.widthPx;
   const h = size.heightPx;
+  const text = testPatternText(info, size);
+  if (!visible) return text;
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
-  const text = testPatternText(info, size);
   const ctx = canvas.getContext('2d');
   if (!ctx) return text;
   ctx.setTransform(1, 0, 0, 1, 0, 0);

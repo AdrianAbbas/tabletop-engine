@@ -11,5 +11,11 @@
   "dependencies": {
     "@tabletop/core": "workspace:*",
     "pixi.js": "^8.23.0"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./media": "./src/media.ts",
+    "./view": "./src/view.ts",
+    "./frame-stats": "./src/frame-stats.ts"
   }
 }

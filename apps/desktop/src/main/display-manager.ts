@@ -5,6 +5,7 @@ import type {
   OutputCheck,
   OutputInfo,
   PlayerEventChannel,
+  TableArea,
   PlayerStatus,
   SavedDisplay,
 } from '../shared/api';
@@ -109,6 +110,13 @@ export const RECONCILE_DELAY_MS = 500;
 export const WATCHDOG_INTERVAL_MS = 1000;
 /** Wait for the player's size to settle (fullscreen transitions resize in steps) before refitting. */
 export const FIT_CHECK_DELAY_MS = 300;
+/** Uncalibrated scale until step 1.4: CSS's 96 px per inch. */
+const MM_PER_CSS_PX = 25.4 / 96;
+/** Table area assumed when no player display is chosen (a 1920 × 1080 screen at 100 %). */
+export const DEFAULT_TABLE_MM: TableArea = {
+  width: 1920 * MM_PER_CSS_PX,
+  height: 1080 * MM_PER_CSS_PX,
+};
 
 interface Current {
   handle: PlayerWindowHandle;
@@ -151,6 +159,7 @@ export class DisplayManager {
   #timer: unknown = null;
   #watchdog: unknown = null;
   #fitTimer: unknown = null;
+  #testPattern = false;
   readonly #onScreenChange = () => this.#scheduleReconcile();
   readonly #onDisplayRemoved = () => {
     // Close first, ask questions later: never give the OS a chance to park
@@ -191,7 +200,31 @@ export class DisplayManager {
       simulation: this.#settings.simulation,
       status: this.#status,
       output: this.#outputCheck(),
+      testPattern: this.#testPattern,
+      tableMm: this.tableMm(),
     };
+  }
+
+  /** The table area the player output covers (uncalibrated; see `TableArea`). */
+  tableMm(): TableArea {
+    const saved = this.#settings.selected;
+    const d = saved ? this.#deps.screen.getAllDisplays().find((x) => x.id === saved.id) : undefined;
+    if (!d) return { ...DEFAULT_TABLE_MM };
+    return { width: d.size.width * MM_PER_CSS_PX, height: d.size.height * MM_PER_CSS_PX };
+  }
+
+  /** Show the setup test pattern on the player output instead of the map. */
+  setTestPattern(on: boolean): DisplayPanelState {
+    this.#testPattern = on;
+    const info = this.outputInfo();
+    if (info) this.sendToPlayer('player:outputInfo', info);
+    this.#deps.onChange(this.getState());
+    return this.getState();
+  }
+
+  /** True while a player window (fullscreen or simulation) is open. */
+  hasPlayerWindow(): boolean {
+    return this.#current !== null;
   }
 
   /** Fullscreen: expected (display) vs measured (player canvas) size, in device pixels. */
@@ -306,7 +339,7 @@ export class DisplayManager {
 
   outputInfo(): OutputInfo | null {
     if (!this.#current) return null;
-    if (this.#current.mode === 'simulation') return { mode: 'simulation' };
+    if (this.#current.mode === 'simulation') return this.#simulationInfo();
     const d = this.#deps.screen.getAllDisplays().find((x) => x.id === this.#current?.displayId);
     return d ? this.#fullscreenInfo(d) : null;
   }
@@ -339,6 +372,10 @@ export class DisplayManager {
     return match;
   }
 
+  #simulationInfo(): OutputInfo {
+    return { mode: 'simulation', testPattern: this.#testPattern, tableMm: this.tableMm() };
+  }
+
   #fullscreenInfo(d: DisplayLike): OutputInfo {
     const option = this.listDisplays().find((o) => o.id === d.id);
     return {
@@ -348,6 +385,8 @@ export class DisplayManager {
       dipWidth: d.size.width,
       dipHeight: d.size.height,
       scaleFactor: d.scaleFactor,
+      testPattern: this.#testPattern,
+      tableMm: this.tableMm(),
     };
   }
 
@@ -395,7 +434,7 @@ export class DisplayManager {
         this.#open({
           mode: 'simulation',
           near: this.#dmDisplay(),
-          outputInfo: { mode: 'simulation' },
+          outputInfo: this.#simulationInfo(),
         });
       }
     } else if (target) {

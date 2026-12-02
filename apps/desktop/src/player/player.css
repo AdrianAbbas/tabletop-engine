@@ -10,8 +10,32 @@ body {
   user-select: none;
 }
 
-canvas {
-  display: block;
+#output,
+#stage,
+#pattern {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+}
+
+#pattern {
+  display: block;
+}
+
+#pattern[hidden] {
+  display: none;
+}
+
+/* Only shown if the map renderer can't start (e.g. no WebGL). */
+#message {
+  position: absolute;
+  left: 2rem;
+  bottom: 2rem;
+  margin: 0;
+  color: #e8dcc4;
+  font:
+    16px 'Segoe UI',
+    system-ui,
+    sans-serif;
 }

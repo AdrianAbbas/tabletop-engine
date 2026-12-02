@@ -25,8 +25,34 @@ test('app launches with the DM window and the player-display controls', async ()
 
     await expect(dm.getByTestId('player-status')).toHaveAttribute('data-status', 'off');
     await expect(dm.getByTestId('simulation-badge')).toHaveCount(0);
-    // Only real controls: the display picker and the simulation toggle.
-    await expect(dm.locator('button, input, select, a')).toHaveCount(2);
+    // Only real controls (no placeholders): add map ×3, display picker, simulation,
+    // test pattern, benchmark, and the viewport's rotate/fit buttons.
+    const names = await dm
+      .locator('button, input, select, a')
+      .evaluateAll((els) =>
+        els.map((e) =>
+          (
+            e.getAttribute('aria-label') ??
+            e.closest('label')?.querySelector('span')?.textContent ??
+            e.textContent ??
+            ''
+          ).trim(),
+        ),
+      );
+    expect(names.map((n) => n.replace(/\s+/g, ' ').slice(0, 30).trim()).sort()).toEqual(
+      [
+        'Add map…',
+        'Add sample image map',
+        'Add sample video map',
+        'Show the player window on',
+        'Simulation mode — show the pla',
+        'Show test pattern (instead of',
+        'Run benchmark (60 s)',
+        '⟲ Rotate left',
+        '⟳ Rotate right',
+        'Fit table',
+      ].sort(),
+    );
     // No player window until a display or simulation is chosen.
     expect(app.windows()).toHaveLength(1);
   } finally {

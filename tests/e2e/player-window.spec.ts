@@ -46,8 +46,10 @@ test('simulation mode shows the test pattern in a normal window', async () => {
       'undefined',
     );
     expect(await player.evaluate(() => Object.keys(window.tabletopPlayer).sort())).toEqual([
+      'onBenchmark',
       'onOutputInfo',
       'onPayload',
+      'reportBenchmark',
       'reportMeasuredSize',
     ]);
     // Simulation has no display to match, so no size verdict.

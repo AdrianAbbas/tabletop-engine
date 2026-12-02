@@ -4,13 +4,17 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: tabletop-asset:; media-src 'self' blob: tabletop-asset:; connect-src 'self' tabletop-asset:; worker-src 'self' blob:"
     />
     <title>Tabletop Engine — Player</title>
     <link rel="stylesheet" href="./player.css" />
   </head>
   <body>
-    <canvas id="output" data-testid="player-output"></canvas>
+    <div id="output" data-testid="player-output">
+      <div id="stage"></div>
+      <canvas id="pattern" hidden></canvas>
+      <p id="message" hidden></p>
+    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

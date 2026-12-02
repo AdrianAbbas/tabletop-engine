@@ -17,6 +17,8 @@ const info = {
   dipWidth: 1536,
   dipHeight: 864,
   scaleFactor: 1.25,
+  testPattern: false,
+  tableMm: { width: 406.4, height: 228.6 },
 };
 
 describe('playerWindowOptions', () => {
@@ -48,7 +50,11 @@ describe('playerWindowOptions', () => {
 
   it('simulation window is an ordinary framed window', () => {
     const o = playerWindowOptions(
-      { mode: 'simulation', near: PROJECTOR, outputInfo: { mode: 'simulation' } },
+      {
+        mode: 'simulation',
+        near: PROJECTOR,
+        outputInfo: { mode: 'simulation', testPattern: false, tableMm: { width: 1, height: 1 } },
+      },
       'p',
       true,
     );

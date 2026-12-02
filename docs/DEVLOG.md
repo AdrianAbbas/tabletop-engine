@@ -158,7 +158,8 @@ Branch: `main`
 - [x] Tests: Vitest 168, Playwright 20 locally (per-format pixel checks + Linux screenshot baselines, layers, AV1, loop,
       samples, test pattern, viewport, benchmark)
 - [x] `docs/testing/M1.3-physical.md`
-- [ ] Push with `[skip ci]`; final push without; CI green; tick 1.3
+- [x] Pushed with `[skip ci]` (`47833eb`)
+- [ ] Final push without `[skip ci]`; CI green; tick 1.3
 
 ---
 

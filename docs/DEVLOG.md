@@ -42,23 +42,47 @@ Branch: `step-0.1-scaffold`
 Branch: `main` (step-0.1-scaffold fast-forward merged into `main`; work directly on `main` from now on)
 
 - [x] Merge `step-0.1-scaffold` into `main` and push
-- [ ] `docs/ARCHITECTURE.md`: feasibility, stack, architecture, repo structure, milestone plan + acceptance, risks
-- [ ] `docs/adr/` — ADRs for the key decisions
-- [ ] Hardware list with current CAD prices (Ontario-shipping retailers, links)
-- [ ] Open-source VTT survey with licenses verified from each LICENSE file
-- [ ] `docs/testing/hardware-spike.md` — plain-English weekend camera test guide
+- [x] `docs/ARCHITECTURE.md`: feasibility, stack, architecture, repo structure, milestone plan + acceptance, risks
+- [x] `docs/adr/` — ADRs for the key decisions
+- [x] Hardware list with current CAD prices (Ontario-shipping retailers, links)
+- [x] Open-source VTT survey with licenses verified from each LICENSE file
+- [x] `docs/testing/hardware-spike.md` — plain-English weekend camera test guide
 - [ ] Final push without `[skip ci]`; CI green
-- [ ] Handoff updated. **0.2 stays unticked in the roadmap until the DM approves the doc.**
+- [x] Handoff updated. **0.2 stays unticked in the roadmap until the DM approves the doc.**
+
+---
+
+### Notes (step 0.2)
+
+- CI on `main` after the merge: run 46812039923 green. Local: lint ✓, Vitest 5/5 ✓ (docs-only change).
+- Hardware prices: the container's network blocks bestbuy.ca, staples.ca, canadacomputers.com etc., so every
+  price is from search results for that retailer's listing, **not confirmed on the product page**. Marked as such in
+  ARCHITECTURE §8. A future session with those hosts allowed could re-check them.
+- Licences: every repo was shallow-cloned and its LICENSE file read at HEAD; the first lines were re-checked
+  in a second pass. Red Blob Games could not be reached → treated as learn-only.
+- Key geometry finding: with a ~2.4 m ceiling, standard-throw projectors can't point down at the table; short-throw
+  ones must hang 80–130 cm above it; lamp projectors (e.g. BenQ TH671ST) forbid pointing down → mirror or laser.
+- `@pixi/particle-emitter` does not support PixiJS v8 — don't plan on it.
+- ARCHITECTURE §5 proposes four roadmap additions (output warp, benchmark scene, 3.4 waits for spike, split 3.6).
+  **Not applied to ROADMAP.md** — they need DM approval.
 
 ---
 
 ## Handoff (for the next session)
 
-**State:** Step 0.1 done and ticked. Work is on branch `step-0.1-scaffold`
-(not yet merged into `main`). CI is green on it.
+**State:** Step 0.2 written and pushed to `main`, **awaiting DM approval** — do NOT tick 0.2 in
+`docs/ROADMAP.md` until the DM says the doc is approved. `step-0.1-scaffold` is merged; all work is on `main`
+now (no feature branches).
 
-**Next step:** 0.2 — Architecture document (`docs/ARCHITECTURE.md` + `docs/adr/`).
-Do not start it unless asked.
+**Deliverables:** `docs/ARCHITECTURE.md` (§1 feasibility, §2 stack, §3 architecture, §4 repo, §5 milestones +
+acceptance + proposed roadmap additions, §6 risks, §7 testing, §8 hardware/CAD costs, §9 OSS survey, §10 open
+questions), ADRs 0001–0012 in `docs/adr/` (all status *Proposed* → flip to *Accepted* on approval),
+`docs/testing/hardware-spike.md` (DM weekend test guide, no software needed).
+
+**Next:**
+1. When the DM approves: set ADR statuses to Accepted, tick 0.2, apply any approved roadmap additions from
+   ARCHITECTURE §5, record answers to §10 open questions.
+2. Then step 0.3 (spike tool, delivered inside the Windows app — the DM never runs Python) or 1.1, as the DM asks.
 
 **Things to know:**
 - Target OS is Windows. The DM tests only the CI artifact `TabletopEngine-Windows`
@@ -69,4 +93,5 @@ Do not start it unless asked.
   adds it on Linux, and `electron-vite dev --noSandbox` works for dev.
 - `packages/protocol` and `services/vision` each test that their `PROTOCOL_VERSION`
   matches the other's; bump both together.
-- The PixiJS bundle isn't loaded by the DM window yet (renderer layers start at 1.3).
+- Prettier ignores `*.md` and `docs/`, so doc-only commits can't break lint.
+- CI has no GPU (SwiftShader): never use CI fps numbers as acceptance; see ARCHITECTURE §5/§7.

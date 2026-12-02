@@ -43,7 +43,7 @@ export function createPlayerWindow(
     if (win.isDestroyed()) return;
     if (win.isFullScreen()) win.setFullScreen(false);
     win.setAlwaysOnTop(false);
-    win.setBounds({ ...display.bounds });
+    if (variant !== 'D' && variant !== 'E') win.setBounds({ ...display.bounds });
     win.setFullScreen(true);
   };
 

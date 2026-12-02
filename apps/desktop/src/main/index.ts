@@ -150,6 +150,7 @@ function start(): void {
   const playerMeasured: PlayerSendChannel = 'player:measured';
   ipcMain.on(playerMeasured, (e, size: unknown) => {
     if (!displays.isPlayerSender(e.sender.id) || !isValidMeasurement(size)) return;
+    if (process.env['DBG_VARIANT']) return;
     displays.reportMeasured(e.sender.id, size);
   });
 

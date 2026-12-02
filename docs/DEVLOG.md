@@ -114,6 +114,9 @@ Branch: `main`
   Playwright e2e 4/4 ✓ (Linux, xvfb).
 - Xvfb can't fake a second monitor, so fullscreen-on-another-display and unplug/replug are covered by
   `display-manager.test.ts` with a fake screen/window, and physically by `docs/testing/M1.2-physical.md` (🔧).
+- CI run 46818634930 was green but Windows e2e had 1 flaky test: two Playwright workers both downloaded
+  Electron's lazy binary at once ("Process failed to launch!"). Fixed with `tests/e2e/global-setup.ts`,
+  which resolves (= downloads) the binary once before workers start.
 - The DM's own display is not selectable (a cursorless fullscreen window would cover the DM screen);
   on a single-screen PC use simulation mode.
 

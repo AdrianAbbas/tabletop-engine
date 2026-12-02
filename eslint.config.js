@@ -20,7 +20,7 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    files: ['apps/desktop/src/dm/**/*.{ts,tsx}', 'packages/renderer/**/*.ts'],
+    files: ['apps/desktop/src/{dm,player}/**/*.{ts,tsx}', 'packages/renderer/**/*.ts'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {

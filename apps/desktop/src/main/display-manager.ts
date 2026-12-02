@@ -1,0 +1,372 @@
+import type {
+  DisplayOption,
+  DisplayPanelState,
+  OutputInfo,
+  PlayerEventChannel,
+  PlayerStatus,
+  SavedDisplay,
+} from '../shared/api';
+
+/**
+ * Chooses where the player window lives and keeps it there.
+ *
+ * Safety rule (ARCHITECTURE R16): the player window must never end up on the
+ * DM's monitor. When the chosen display disappears the window is closed at
+ * once (not moved), and it is reopened when that display comes back. A
+ * watchdog also closes it if the OS moves it off its display.
+ *
+ * No Electron imports: the screen and the window are injected so all of this
+ * is unit-tested with fakes (`display-manager.test.ts`).
+ */
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The parts of Electron's `Display` this module uses. */
+export interface DisplayLike {
+  id: number;
+  label: string;
+  bounds: Rect;
+  size: { width: number; height: number };
+  scaleFactor: number;
+}
+
+export type ScreenEvent = 'display-added' | 'display-removed' | 'display-metrics-changed';
+
+/** The parts of Electron's `screen` this module uses. */
+export interface ScreenLike {
+  getAllDisplays(): DisplayLike[];
+  getPrimaryDisplay(): DisplayLike;
+  on(event: ScreenEvent, listener: () => void): void;
+  off(event: ScreenEvent, listener: () => void): void;
+}
+
+export type PlayerWindowSpec =
+  | { mode: 'fullscreen'; display: DisplayLike; outputInfo: OutputInfo }
+  | { mode: 'simulation'; near: DisplayLike; outputInfo: OutputInfo };
+
+export interface PlayerWindowEvents {
+  /** The window was closed by something other than `handle.close()`. */
+  onClosedExternally(): void;
+  /** The window moved or resized (the OS may do this when displays change). */
+  onBoundsChanged(): void;
+}
+
+export interface PlayerWindowHandle {
+  readonly webContentsId: number;
+  getBounds(): Rect;
+  /** Fullscreen only: fit the window to the display again (after a resolution change). */
+  place(display: DisplayLike, outputInfo: OutputInfo): void;
+  send(channel: PlayerEventChannel, data: unknown): void;
+  close(): void;
+}
+
+export type PlayerWindowFactory = (
+  spec: PlayerWindowSpec,
+  events: PlayerWindowEvents,
+) => PlayerWindowHandle;
+
+export interface PlayerDisplaySettings {
+  selected: SavedDisplay | null;
+  simulation: boolean;
+}
+
+export interface DisplayManagerDeps {
+  screen: ScreenLike;
+  createWindow: PlayerWindowFactory;
+  /** Id of the display that holds most of the DM window, or null if unknown. */
+  getDmDisplayId(): number | null;
+  initial: PlayerDisplaySettings;
+  save(settings: PlayerDisplaySettings): void;
+  onChange(state: DisplayPanelState): void;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(handle: unknown): void;
+}
+
+/** Wait for the OS to settle display changes before reopening the window. */
+export const RECONCILE_DELAY_MS = 500;
+/** How often the watchdog checks the player window is still on its display. */
+export const WATCHDOG_INTERVAL_MS = 1000;
+
+interface Current {
+  handle: PlayerWindowHandle;
+  mode: 'fullscreen' | 'simulation';
+  displayId: number | null;
+}
+
+export function nativeSize(d: DisplayLike): { widthPx: number; heightPx: number } {
+  return {
+    widthPx: Math.round(d.size.width * d.scaleFactor),
+    heightPx: Math.round(d.size.height * d.scaleFactor),
+  };
+}
+
+function center(r: Rect) {
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+}
+
+function contains(r: Rect, p: { x: number; y: number }) {
+  return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+}
+
+export class DisplayManager {
+  readonly #deps: DisplayManagerDeps;
+  #settings: PlayerDisplaySettings;
+  #closedByUser = false;
+  #current: Current | null = null;
+  #status: PlayerStatus = { kind: 'off' };
+  #timer: unknown = null;
+  #watchdog: unknown = null;
+  readonly #onScreenChange = () => this.#scheduleReconcile();
+  readonly #onDisplayRemoved = () => {
+    // Close first, ask questions later: never give the OS a chance to park
+    // the fullscreen window on the DM's monitor.
+    this.#closeIfOffDisplay();
+    this.#reconcile();
+  };
+
+  constructor(deps: DisplayManagerDeps) {
+    this.#deps = deps;
+    this.#settings = { ...deps.initial };
+  }
+
+  start(): void {
+    const { screen } = this.#deps;
+    screen.on('display-added', this.#onScreenChange);
+    screen.on('display-metrics-changed', this.#onScreenChange);
+    screen.on('display-removed', this.#onDisplayRemoved);
+    this.#watchdog = this.#deps.setInterval(() => this.#closeIfOffDisplay(), WATCHDOG_INTERVAL_MS);
+    this.#reconcile();
+  }
+
+  dispose(): void {
+    const { screen } = this.#deps;
+    screen.off('display-added', this.#onScreenChange);
+    screen.off('display-metrics-changed', this.#onScreenChange);
+    screen.off('display-removed', this.#onDisplayRemoved);
+    if (this.#timer !== null) this.#deps.clearTimeout(this.#timer);
+    if (this.#watchdog !== null) this.#deps.clearInterval(this.#watchdog);
+    this.#closeCurrent();
+  }
+
+  getState(): DisplayPanelState {
+    return {
+      displays: this.listDisplays(),
+      selected: this.#settings.selected,
+      simulation: this.#settings.simulation,
+      status: this.#status,
+    };
+  }
+
+  listDisplays(): DisplayOption[] {
+    const primaryId = this.#deps.screen.getPrimaryDisplay().id;
+    const dmId = this.#deps.getDmDisplayId();
+    return this.#deps.screen.getAllDisplays().map((d, i) => ({
+      id: d.id,
+      name: d.label.trim() || `Display ${i + 1}`,
+      ...nativeSize(d),
+      scaleFactor: d.scaleFactor,
+      primary: d.id === primaryId,
+      hasDmWindow: d.id === dmId,
+    }));
+  }
+
+  /** Choose the player display (or `null` for none). Remembered between launches. */
+  select(displayId: number | null): DisplayPanelState {
+    if (displayId === null) {
+      this.#settings = { ...this.#settings, selected: null };
+    } else {
+      const option = this.listDisplays().find((d) => d.id === displayId);
+      if (!option) throw new Error(`display ${displayId} is not connected`);
+      if (option.hasDmWindow) {
+        throw new Error('the DM window is on that display; use simulation mode instead');
+      }
+      const { id, name, widthPx, heightPx } = option;
+      this.#settings = { ...this.#settings, selected: { id, name, widthPx, heightPx } };
+    }
+    this.#closedByUser = false;
+    this.#deps.save(this.#settings);
+    this.#reconcile();
+    return this.getState();
+  }
+
+  setSimulation(on: boolean): DisplayPanelState {
+    this.#settings = { ...this.#settings, simulation: on };
+    this.#closedByUser = false;
+    this.#deps.save(this.#settings);
+    this.#reconcile();
+    return this.getState();
+  }
+
+  reopen(): DisplayPanelState {
+    this.#closedByUser = false;
+    this.#reconcile();
+    return this.getState();
+  }
+
+  /** Call when the DM window moves: the display it is on can't host the player window. */
+  dmWindowMoved(): void {
+    this.#scheduleReconcile();
+  }
+
+  isPlayerSender(webContentsId: number): boolean {
+    return this.#current?.handle.webContentsId === webContentsId;
+  }
+
+  outputInfo(): OutputInfo | null {
+    if (!this.#current) return null;
+    if (this.#current.mode === 'simulation') return { mode: 'simulation' };
+    const d = this.#deps.screen.getAllDisplays().find((x) => x.id === this.#current?.displayId);
+    return d ? this.#fullscreenInfo(d) : null;
+  }
+
+  sendToPlayer(channel: PlayerEventChannel, data: unknown): void {
+    this.#current?.handle.send(channel, data);
+  }
+
+  /** Finds the saved display among the connected ones (id first, then unique name + resolution). */
+  #resolveSelected(): DisplayLike | null {
+    const saved = this.#settings.selected;
+    if (!saved) return null;
+    const all = this.#deps.screen.getAllDisplays();
+    const byId = all.find((d) => d.id === saved.id);
+    if (byId) return byId;
+    // Windows can renumber a display after it is replugged into another port.
+    const byName = all.filter((d) => {
+      const size = nativeSize(d);
+      return (
+        d.label.trim() !== '' &&
+        d.label.trim() === saved.name &&
+        size.widthPx === saved.widthPx &&
+        size.heightPx === saved.heightPx
+      );
+    });
+    if (byName.length !== 1) return null;
+    const match = byName[0]!;
+    this.#settings = { ...this.#settings, selected: { ...saved, id: match.id } };
+    this.#deps.save(this.#settings);
+    return match;
+  }
+
+  #fullscreenInfo(d: DisplayLike): OutputInfo {
+    const option = this.listDisplays().find((o) => o.id === d.id);
+    return {
+      mode: 'fullscreen',
+      displayName: option?.name ?? d.label,
+      ...nativeSize(d),
+    };
+  }
+
+  #scheduleReconcile(): void {
+    if (this.#timer !== null) this.#deps.clearTimeout(this.#timer);
+    this.#timer = this.#deps.setTimeout(() => {
+      this.#timer = null;
+      this.#reconcile();
+    }, RECONCILE_DELAY_MS);
+  }
+
+  /** Closes a fullscreen player window that is no longer fully on its display. */
+  #closeIfOffDisplay(): void {
+    const cur = this.#current;
+    if (!cur || cur.mode !== 'fullscreen') return;
+    const target = this.#deps.screen.getAllDisplays().find((d) => d.id === cur.displayId);
+    if (!target || !contains(target.bounds, center(cur.handle.getBounds()))) {
+      this.#closeCurrent();
+      this.#setStatus(this.#computeStatus().status);
+      this.#scheduleReconcile();
+    }
+  }
+
+  #computeStatus(): { status: PlayerStatus; target: DisplayLike | null } {
+    const saved = this.#settings.selected;
+    if (this.#closedByUser) return { status: { kind: 'closed-by-user', saved }, target: null };
+    if (this.#settings.simulation) return { status: { kind: 'simulation' }, target: null };
+    if (!saved) return { status: { kind: 'off' }, target: null };
+    const display = this.#resolveSelected();
+    if (!display)
+      return { status: { kind: 'waiting', saved: this.#settings.selected! }, target: null };
+    const option = this.listDisplays().find((o) => o.id === display.id)!;
+    if (option.hasDmWindow)
+      return { status: { kind: 'blocked-dm-display', display: option }, target: null };
+    return { status: { kind: 'fullscreen', display: option }, target: display };
+  }
+
+  #reconcile(): void {
+    const { status, target } = this.#computeStatus();
+    const cur = this.#current;
+
+    if (status.kind === 'simulation') {
+      if (cur?.mode !== 'simulation') {
+        this.#closeCurrent();
+        this.#open({
+          mode: 'simulation',
+          near: this.#dmDisplay(),
+          outputInfo: { mode: 'simulation' },
+        });
+      }
+    } else if (target) {
+      const info = this.#fullscreenInfo(target);
+      if (cur?.mode === 'fullscreen' && cur.displayId === target.id) {
+        cur.handle.place(target, info);
+      } else {
+        this.#closeCurrent();
+        this.#open({ mode: 'fullscreen', display: target, outputInfo: info });
+      }
+    } else {
+      this.#closeCurrent();
+    }
+    this.#setStatus(status);
+  }
+
+  #dmDisplay(): DisplayLike {
+    const id = this.#deps.getDmDisplayId();
+    return (
+      this.#deps.screen.getAllDisplays().find((d) => d.id === id) ??
+      this.#deps.screen.getPrimaryDisplay()
+    );
+  }
+
+  #open(spec: PlayerWindowSpec): void {
+    let current: Current | null = null;
+    const handle = this.#deps.createWindow(spec, {
+      onClosedExternally: () => {
+        if (this.#current !== current) return;
+        this.#current = null;
+        if (spec.mode === 'simulation') {
+          // Closing the simulation window switches simulation off.
+          this.#settings = { ...this.#settings, simulation: false };
+          this.#deps.save(this.#settings);
+        } else {
+          this.#closedByUser = true;
+        }
+        this.#reconcile();
+      },
+      onBoundsChanged: () => {
+        if (this.#current === current) this.#closeIfOffDisplay();
+      },
+    });
+    current = {
+      handle,
+      mode: spec.mode,
+      displayId: spec.mode === 'fullscreen' ? spec.display.id : null,
+    };
+    this.#current = current;
+  }
+
+  #closeCurrent(): void {
+    const cur = this.#current;
+    this.#current = null;
+    cur?.handle.close();
+  }
+
+  #setStatus(status: PlayerStatus): void {
+    this.#status = status;
+    this.#deps.onChange(this.getState());
+  }
+}

@@ -1,0 +1,34 @@
+// The DM window's bridge to the engine. Exposes a small, typed API; the
+// renderer gets no Node or Electron access. Channel names are literals here
+// (preloads run sandboxed and can't share code chunks) but type-checked.
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { DmApi, DmEventChannel, DmInvokeChannel } from '../shared/api';
+
+const invoke = (channel: DmInvokeChannel, ...args: unknown[]) =>
+  ipcRenderer.invoke(channel, ...args);
+
+function subscribe<T>(channel: DmEventChannel, listener: (value: T) => void): () => void {
+  const handler = (_e: IpcRendererEvent, value: T) => listener(value);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
+const api: DmApi = {
+  engine: {
+    getSnapshot: () => invoke('engine:getSnapshot'),
+    execute: (command) => invoke('engine:execute', command),
+    undo: () => invoke('engine:undo'),
+    redo: () => invoke('engine:redo'),
+    publish: () => invoke('engine:publish'),
+    onSnapshot: (l) => subscribe('engine:snapshot', l),
+  },
+  displays: {
+    getState: () => invoke('displays:getState'),
+    select: (id) => invoke('displays:select', id),
+    setSimulation: (on) => invoke('displays:setSimulation', on),
+    reopenPlayer: () => invoke('displays:reopenPlayer'),
+    onState: (l) => subscribe('displays:state', l),
+  },
+};
+
+contextBridge.exposeInMainWorld('tabletop', api);

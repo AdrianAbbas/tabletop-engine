@@ -220,9 +220,10 @@ test('calibration wizard: size, corners, check, save — then loaded automatical
     const cols = brightColumns(img, Math.round(img.height / 2 + 12.7 * pxPerMm));
     expect(cols.length).toBeGreaterThan(8);
     expect(Math.abs(meanSpacing(cols) - MM_PER_INCH * pxPerMm)).toBeLessThan(0.5);
-    // 12 squares = 12 inches on this output.
-    const span = cols[12]! - cols[0]!;
-    expect(Math.abs(span / pxPerMm - 12 * MM_PER_INCH)).toBeLessThan(MM_PER_INCH / 20);
+    // 12 squares = 12 inches (or as many squares as fit: CI screens can be small).
+    const n = Math.min(12, cols.length - 1);
+    const span = cols[n]! - cols[0]!;
+    expect(Math.abs(span / pxPerMm - n * MM_PER_INCH)).toBeLessThan(MM_PER_INCH / 20);
     await app.close();
     app = null;
 

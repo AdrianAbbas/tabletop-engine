@@ -37,7 +37,7 @@ test('simulation mode shows the test pattern in a normal window', async () => {
     const canvas = player.getByTestId('player-output');
     await expect(canvas).toHaveAttribute(
       'data-label',
-      /^TEST PATTERN \| Simulation window \| Output \d+ × \d+ px · 1-inch grid \(uncalibrated\)$/,
+      /^TEST PATTERN \| Simulation window \| Canvas \d+ × \d+ px \| 1-inch grid \(uncalibrated\)$/,
     );
     // Nothing but player content: no cursor, no controls, no DM bridge.
     expect(await player.evaluate(() => getComputedStyle(document.body).cursor)).toBe('none');
@@ -48,7 +48,10 @@ test('simulation mode shows the test pattern in a normal window', async () => {
     expect(await player.evaluate(() => Object.keys(window.tabletopPlayer).sort())).toEqual([
       'onOutputInfo',
       'onPayload',
+      'reportMeasuredSize',
     ]);
+    // Simulation has no display to match, so no size verdict.
+    await expect(canvas).toHaveAttribute('data-size-ok', 'unknown');
     const box = await player.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     expect(box.w).toBeGreaterThan(100);
 

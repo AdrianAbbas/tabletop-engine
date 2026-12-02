@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { DisplayPanelState } from '../shared/api';
 import {
   DisplayManager,
+  FIT_CHECK_DELAY_MS,
+  nativeSize,
   RECONCILE_DELAY_MS,
   WATCHDOG_INTERVAL_MS,
   type DisplayLike,
@@ -11,6 +13,7 @@ import {
   type Rect,
   type ScreenEvent,
 } from './display-manager';
+import { MAX_FIT_ATTEMPTS } from './output-fit';
 
 const DM: DisplayLike = {
   id: 1,
@@ -47,6 +50,14 @@ class FakeWindow {
   bounds: Rect;
   sent: [string, unknown][] = [];
   placedOn: number[] = [];
+  fitActions: string[] = [];
+  mode: 'os-fullscreen' | 'cover' = 'os-fullscreen';
+  shrink = { dx: 0, dy: 0 };
+  /**
+   * Extra device pixels the "OS" adds to the drawable area, per mode. The
+   * M1.2 bug on Windows: 7 px invisible borders left/right/bottom → +14 × +7.
+   */
+  osError = { fullscreen: { dx: 0, dy: 0 }, cover: { dx: 0, dy: 0 } };
   constructor(
     readonly spec: PlayerWindowSpec,
     readonly events: PlayerWindowEvents,
@@ -62,6 +73,28 @@ class FakeWindow {
     this.bounds = { ...d.bounds };
     this.placedOn.push(d.id);
   };
+  refit = (d: DisplayLike) => {
+    this.mode = 'os-fullscreen';
+    this.bounds = { ...d.bounds };
+    this.fitActions.push('refit');
+  };
+  cover = (d: DisplayLike, shrinkPx: { dx: number; dy: number }) => {
+    this.mode = 'cover';
+    this.shrink = { ...shrinkPx };
+    this.bounds = { ...d.bounds };
+    this.fitActions.push(`cover ${shrinkPx.dx},${shrinkPx.dy}`);
+  };
+  /** What the player page would measure on display `d` right now. */
+  measure(d: DisplayLike) {
+    const n = nativeSize(d);
+    const err = this.mode === 'cover' ? this.osError.cover : this.osError.fullscreen;
+    const shrink = this.mode === 'cover' ? this.shrink : { dx: 0, dy: 0 };
+    return {
+      widthPx: n.widthPx + err.dx - shrink.dx,
+      heightPx: n.heightPx + err.dy - shrink.dy,
+      devicePixelRatio: d.scaleFactor,
+    };
+  }
   send = (c: string, d: unknown) => void this.sent.push([c, d]);
   close = () => {
     this.closed = true;
@@ -187,6 +220,9 @@ describe('DisplayManager', () => {
       displayName: 'BenQ Projector',
       widthPx: 1920,
       heightPx: 1080,
+      dipWidth: 1920,
+      dipHeight: 1080,
+      scaleFactor: 1,
     });
     expect(saved.at(-1)).toEqual({
       selected: { id: 2, name: 'BenQ Projector', widthPx: 1920, heightPx: 1080 },
@@ -390,5 +426,146 @@ describe('DisplayManager', () => {
     expect(open()[0]!.sent).toEqual([['player:payload', { x: 1 }]]);
     expect(m.isPlayerSender(open()[0]!.webContentsId)).toBe(true);
     expect(m.isPlayerSender(12345)).toBe(false);
+  });
+
+  describe('fullscreen size check (M1.2: window was 1934 × 1087 on a 1920 × 1080 screen)', () => {
+    /** Player page reports its canvas; let the fit check run; repeat until nothing changes. */
+    function settle(m: DisplayManager, w: FakeWindow, d: DisplayLike) {
+      for (let i = 0; i < 10; i++) {
+        const before = w.fitActions.length;
+        m.reportMeasured(w.webContentsId, w.measure(d));
+        advance(FIT_CHECK_DELAY_MS);
+        if (w.fitActions.length === before) return;
+      }
+      throw new Error('fit check never settled');
+    }
+    const output = () => states.at(-1)!.output;
+
+    it('exact fit: reports ok and does nothing else', () => {
+      const m = make();
+      m.select(2);
+      const w = open()[0]!;
+      expect(output()).toEqual({
+        expected: { widthPx: 1920, heightPx: 1080 },
+        measured: null,
+        ok: null,
+      });
+      settle(m, w, PROJECTOR);
+      expect(w.fitActions).toEqual([]);
+      expect(output()).toMatchObject({
+        measured: { widthPx: 1920, heightPx: 1080 },
+        ok: true,
+      });
+    });
+
+    it('Windows adds 14 × 7 px in fullscreen: refits, then covers the display exactly', () => {
+      const m = make();
+      m.select(2);
+      const w = open()[0]!;
+      w.osError.fullscreen = { dx: 14, dy: 7 };
+      m.reportMeasured(w.webContentsId, w.measure(PROJECTOR));
+      expect(output()).toMatchObject({ measured: { widthPx: 1934, heightPx: 1087 }, ok: false });
+      settle(m, w, PROJECTOR);
+      expect(w.fitActions).toEqual(['refit', 'cover 0,0']);
+      expect(output()).toMatchObject({ measured: { widthPx: 1920, heightPx: 1080 }, ok: true });
+    });
+
+    it('if covering adds the frame too, the measured error is subtracted', () => {
+      const m = make();
+      m.select(2);
+      const w = open()[0]!;
+      w.osError = { fullscreen: { dx: 14, dy: 7 }, cover: { dx: 14, dy: 7 } };
+      settle(m, w, PROJECTOR);
+      expect(w.fitActions).toEqual(['refit', 'cover 0,0', 'cover 14,7']);
+      expect(output()!.ok).toBe(true);
+    });
+
+    for (const [dmScale, playerScale] of [
+      [1, 1],
+      [1.5, 1],
+      [1, 1.25],
+      [1.25, 1.5],
+      [1.75, 1.25],
+    ] as const) {
+      it(`expected size is the real pixel size: DM at ${dmScale * 100} %, player at ${playerScale * 100} %`, () => {
+        const dm = {
+          ...DM,
+          scaleFactor: dmScale,
+          size: { width: 2560 / dmScale, height: 1440 / dmScale },
+        };
+        const proj: DisplayLike = {
+          ...PROJECTOR,
+          scaleFactor: playerScale,
+          size: { width: 1920 / playerScale, height: 1080 / playerScale },
+          bounds: { ...PROJECTOR.bounds, width: 1920 / playerScale, height: 1080 / playerScale },
+        };
+        screen.displays = [dm, proj];
+        const m = make();
+        m.select(2);
+        const w = open()[0]!;
+        expect(w.spec.outputInfo).toMatchObject({
+          widthPx: 1920,
+          heightPx: 1080,
+          scaleFactor: playerScale,
+        });
+        w.osError.fullscreen = { dx: 14, dy: 7 };
+        settle(m, w, proj);
+        expect(output()).toMatchObject({ expected: { widthPx: 1920, heightPx: 1080 }, ok: true });
+      });
+    }
+
+    it('gives up after a few attempts and keeps showing the mismatch (no endless refitting)', () => {
+      const m = make();
+      m.select(2);
+      const w = open()[0]!;
+      // An OS that ignores every size we set.
+      w.measure = () => ({ widthPx: 1934, heightPx: 1087, devicePixelRatio: 1 });
+      settle(m, w, PROJECTOR);
+      expect(w.fitActions).toHaveLength(MAX_FIT_ATTEMPTS);
+      advance(60_000);
+      expect(w.fitActions).toHaveLength(MAX_FIT_ATTEMPTS);
+      expect(output()!.ok).toBe(false);
+      expect(open()).toEqual([w]);
+    });
+
+    it('a resolution change starts the size check over', () => {
+      const m = make();
+      m.select(2);
+      const w = open()[0]!;
+      w.measure = () => ({ widthPx: 1934, heightPx: 1087, devicePixelRatio: 1 });
+      settle(m, w, PROJECTOR);
+      expect(w.fitActions).toHaveLength(MAX_FIT_ATTEMPTS);
+      const small: DisplayLike = {
+        ...PROJECTOR,
+        bounds: { ...PROJECTOR.bounds, width: 1280, height: 720 },
+        size: { width: 1280, height: 720 },
+      };
+      screen.displays = [DM, small];
+      screen.emit('display-metrics-changed');
+      advance(RECONCILE_DELAY_MS);
+      expect(output()!.expected).toEqual({ widthPx: 1280, heightPx: 720 });
+      m.reportMeasured(w.webContentsId, { widthPx: 1294, heightPx: 727, devicePixelRatio: 1 });
+      advance(FIT_CHECK_DELAY_MS);
+      expect(w.fitActions.at(-1)).toBe('refit');
+    });
+
+    it('ignores sizes reported by anything but the current player window', () => {
+      const m = make();
+      m.select(2);
+      m.reportMeasured(999, { widthPx: 1, heightPx: 1, devicePixelRatio: 1 });
+      advance(FIT_CHECK_DELAY_MS);
+      expect(open()[0]!.fitActions).toEqual([]);
+      expect(output()!.measured).toBeNull();
+    });
+
+    it('simulation windows are never refitted and have no size check', () => {
+      const m = make();
+      m.setSimulation(true);
+      const w = open()[0]!;
+      m.reportMeasured(w.webContentsId, { widthPx: 960, heightPx: 540, devicePixelRatio: 1 });
+      advance(FIT_CHECK_DELAY_MS);
+      expect(w.fitActions).toEqual([]);
+      expect(output()).toBeNull();
+    });
   });
 });

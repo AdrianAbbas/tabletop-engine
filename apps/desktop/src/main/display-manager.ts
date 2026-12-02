@@ -1,11 +1,15 @@
 import type {
   DisplayOption,
   DisplayPanelState,
+  MeasuredOutput,
+  OutputCheck,
   OutputInfo,
   PlayerEventChannel,
   PlayerStatus,
   SavedDisplay,
 } from '../shared/api';
+import { coversDisplay, displayPixelSize, shownDisplaySize } from '../shared/output-size';
+import { OutputFitter } from './output-fit';
 
 /**
  * Chooses where the player window lives and keeps it there.
@@ -59,8 +63,12 @@ export interface PlayerWindowEvents {
 export interface PlayerWindowHandle {
   readonly webContentsId: number;
   getBounds(): Rect;
-  /** Fullscreen only: fit the window to the display again (after a resolution change). */
+  /** Fullscreen only: fit the window to the display again (after a resolution or scale change). */
   place(display: DisplayLike, outputInfo: OutputInfo): void;
+  /** Fullscreen only: leave and re-enter fullscreen on the display. */
+  refit(display: DisplayLike): void;
+  /** Fullscreen only: cover the display without OS fullscreen, shrunk by `shrinkPx` device px. */
+  cover(display: DisplayLike, shrinkPx: { dx: number; dy: number }): void;
   send(channel: PlayerEventChannel, data: unknown): void;
   close(): void;
 }
@@ -87,24 +95,43 @@ export interface DisplayManagerDeps {
   clearTimeout(handle: unknown): void;
   setInterval(fn: () => void, ms: number): unknown;
   clearInterval(handle: unknown): void;
+  /**
+   * Test hook (e2e only, never in the packaged app): allow fullscreen on the
+   * display that holds the DM window, so CI machines with one screen can check
+   * the fullscreen size.
+   */
+  allowDmDisplay?: boolean;
 }
 
 /** Wait for the OS to settle display changes before reopening the window. */
 export const RECONCILE_DELAY_MS = 500;
 /** How often the watchdog checks the player window is still on its display. */
 export const WATCHDOG_INTERVAL_MS = 1000;
+/** Wait for the player's size to settle (fullscreen transitions resize in steps) before refitting. */
+export const FIT_CHECK_DELAY_MS = 300;
 
 interface Current {
   handle: PlayerWindowHandle;
   mode: 'fullscreen' | 'simulation';
   displayId: number | null;
+  fitter: OutputFitter;
+  measured: MeasuredOutput | null;
+  /** `displayKey()` of the display geometry the window was last fitted to. */
+  fittedFor: string | null;
 }
 
+function displayKey(d: DisplayLike): string {
+  const b = d.bounds;
+  return [b.x, b.y, b.width, b.height, d.size.width, d.size.height, d.scaleFactor].join(',');
+}
+
+export function geometry(d: DisplayLike) {
+  return { dipWidth: d.size.width, dipHeight: d.size.height, scaleFactor: d.scaleFactor };
+}
+
+/** The display's real resolution in device pixels (best guess; see shared/output-size.ts). */
 export function nativeSize(d: DisplayLike): { widthPx: number; heightPx: number } {
-  return {
-    widthPx: Math.round(d.size.width * d.scaleFactor),
-    heightPx: Math.round(d.size.height * d.scaleFactor),
-  };
+  return displayPixelSize(geometry(d));
 }
 
 function center(r: Rect) {
@@ -123,6 +150,7 @@ export class DisplayManager {
   #status: PlayerStatus = { kind: 'off' };
   #timer: unknown = null;
   #watchdog: unknown = null;
+  #fitTimer: unknown = null;
   readonly #onScreenChange = () => this.#scheduleReconcile();
   readonly #onDisplayRemoved = () => {
     // Close first, ask questions later: never give the OS a chance to park
@@ -152,6 +180,7 @@ export class DisplayManager {
     screen.off('display-removed', this.#onDisplayRemoved);
     if (this.#timer !== null) this.#deps.clearTimeout(this.#timer);
     if (this.#watchdog !== null) this.#deps.clearInterval(this.#watchdog);
+    this.#cancelFitCheck();
     this.#closeCurrent();
   }
 
@@ -161,7 +190,63 @@ export class DisplayManager {
       selected: this.#settings.selected,
       simulation: this.#settings.simulation,
       status: this.#status,
+      output: this.#outputCheck(),
     };
+  }
+
+  /** Fullscreen: expected (display) vs measured (player canvas) size, in device pixels. */
+  #outputCheck(): OutputCheck | null {
+    const cur = this.#current;
+    if (!cur || cur.mode !== 'fullscreen') return null;
+    const d = this.#currentDisplay();
+    if (!d) return null;
+    return {
+      expected: shownDisplaySize(geometry(d), cur.measured),
+      measured: cur.measured,
+      ok: cur.measured ? coversDisplay(geometry(d), cur.measured) : null,
+    };
+  }
+
+  #currentDisplay(): DisplayLike | null {
+    const id = this.#current?.displayId;
+    return this.#deps.screen.getAllDisplays().find((d) => d.id === id) ?? null;
+  }
+
+  /**
+   * The player page reports the canvas size it actually got. If a fullscreen
+   * window doesn't exactly cover its display, fit it again (see output-fit.ts).
+   */
+  reportMeasured(webContentsId: number, measured: MeasuredOutput): void {
+    const cur = this.#current;
+    if (!cur || cur.handle.webContentsId !== webContentsId) return;
+    cur.measured = { ...measured };
+    this.#deps.onChange(this.getState());
+    if (cur.mode !== 'fullscreen') return;
+    this.#cancelFitCheck();
+    this.#fitTimer = this.#deps.setTimeout(() => {
+      this.#fitTimer = null;
+      this.#checkFit();
+    }, FIT_CHECK_DELAY_MS);
+  }
+
+  #cancelFitCheck(): void {
+    if (this.#fitTimer !== null) this.#deps.clearTimeout(this.#fitTimer);
+    this.#fitTimer = null;
+  }
+
+  #checkFit(): void {
+    const cur = this.#current;
+    const display = this.#currentDisplay();
+    if (!cur || cur.mode !== 'fullscreen' || !cur.measured || !display) return;
+    const action = cur.fitter.decide(geometry(display), cur.measured);
+    if (action.kind === 'refit') cur.handle.refit(display);
+    else if (action.kind === 'cover') cur.handle.cover(display, action.shrinkPx);
+    else if (action.kind === 'give-up') {
+      console.warn(
+        `player window is ${cur.measured.widthPx} × ${cur.measured.heightPx}, display is ` +
+          `${nativeSize(display).widthPx} × ${nativeSize(display).heightPx}; giving up refitting`,
+      );
+    }
   }
 
   listDisplays(): DisplayOption[] {
@@ -173,7 +258,7 @@ export class DisplayManager {
       ...nativeSize(d),
       scaleFactor: d.scaleFactor,
       primary: d.id === primaryId,
-      hasDmWindow: d.id === dmId,
+      hasDmWindow: d.id === dmId && !this.#deps.allowDmDisplay,
     }));
   }
 
@@ -260,6 +345,9 @@ export class DisplayManager {
       mode: 'fullscreen',
       displayName: option?.name ?? d.label,
       ...nativeSize(d),
+      dipWidth: d.size.width,
+      dipHeight: d.size.height,
+      scaleFactor: d.scaleFactor,
     };
   }
 
@@ -313,7 +401,15 @@ export class DisplayManager {
     } else if (target) {
       const info = this.#fullscreenInfo(target);
       if (cur?.mode === 'fullscreen' && cur.displayId === target.id) {
-        cur.handle.place(target, info);
+        const key = displayKey(target);
+        if (cur.fittedFor !== key) {
+          // Resolution, position or scale changed: fit again and restart the size check.
+          cur.fittedFor = key;
+          cur.fitter.reset();
+          cur.handle.place(target, info);
+        } else {
+          cur.handle.send('player:outputInfo', info);
+        }
       } else {
         this.#closeCurrent();
         this.#open({ mode: 'fullscreen', display: target, outputInfo: info });
@@ -355,11 +451,15 @@ export class DisplayManager {
       handle,
       mode: spec.mode,
       displayId: spec.mode === 'fullscreen' ? spec.display.id : null,
+      fitter: new OutputFitter(),
+      measured: null,
+      fittedFor: spec.mode === 'fullscreen' ? displayKey(spec.display) : null,
     };
     this.#current = current;
   }
 
   #closeCurrent(): void {
+    this.#cancelFitCheck();
     const cur = this.#current;
     this.#current = null;
     cur?.handle.close();

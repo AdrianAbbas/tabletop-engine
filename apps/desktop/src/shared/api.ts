@@ -56,12 +56,40 @@ export interface DisplayPanelState {
   selected: SavedDisplay | null;
   simulation: boolean;
   status: PlayerStatus;
+  /** Fullscreen only: does the player window's drawable area exactly match the display? */
+  output: OutputCheck | null;
 }
 
 /** Shown by the player test pattern so the DM can tell which screen it is on. */
 export type OutputInfo =
-  | { mode: 'fullscreen'; displayName: string; widthPx: number; heightPx: number }
+  | {
+      mode: 'fullscreen';
+      displayName: string;
+      /** The display's real resolution in device pixels. */
+      widthPx: number;
+      heightPx: number;
+      /** Size in DIP (Windows-scaled pixels) as Electron reports it. */
+      dipWidth: number;
+      dipHeight: number;
+      /** Windows scale setting of that display (1.25 = 125 %). */
+      scaleFactor: number;
+    }
   | { mode: 'simulation' };
+
+/** The player canvas's drawable size as measured by the player page, in device pixels. */
+export interface MeasuredOutput {
+  widthPx: number;
+  heightPx: number;
+  devicePixelRatio: number;
+}
+
+/** Fullscreen size check: expected = the display's real pixels, measured = the player canvas. */
+export interface OutputCheck {
+  expected: { widthPx: number; heightPx: number };
+  measured: MeasuredOutput | null;
+  /** null until the player page has reported its size. */
+  ok: boolean | null;
+}
 
 /** `window.tabletop` in the DM window. */
 export interface DmApi {
@@ -88,6 +116,8 @@ export interface DmApi {
 export interface PlayerApi {
   onPayload(listener: (payload: PlayerPayload) => void): () => void;
   onOutputInfo(listener: (info: OutputInfo) => void): () => void;
+  /** Reports the canvas's measured size so the main process can check the window fits the display. */
+  reportMeasuredSize(size: MeasuredOutput): void;
 }
 
 /** IPC channel names. Preloads repeat them as literals checked against these types. */
@@ -103,6 +133,8 @@ export type DmInvokeChannel =
   | 'displays:reopenPlayer';
 export type DmEventChannel = 'engine:snapshot' | 'displays:state';
 export type PlayerInvokeChannel = 'player:hello';
+/** Player → main, fire-and-forget. Carries only the canvas size. */
+export type PlayerSendChannel = 'player:measured';
 export type PlayerEventChannel = 'player:payload' | 'player:outputInfo';
 
 export interface PlayerHello {

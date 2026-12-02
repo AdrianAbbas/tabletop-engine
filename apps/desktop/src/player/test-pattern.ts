@@ -1,4 +1,7 @@
 import type { OutputInfo } from '../shared/api';
+import { coversDisplay, shownDisplaySize, type PixelSize } from '../shared/output-size';
+
+export type { PixelSize };
 
 /**
  * Size of one grid cell before calibration. CSS defines 96 px per inch; the
@@ -7,23 +10,57 @@ import type { OutputInfo } from '../shared/api';
  */
 export const UNCALIBRATED_PX_PER_INCH = 96;
 
+export const TEXT_OK = '#e8dcc4';
+export const TEXT_MISMATCH = '#ff3b30';
+
+export interface PatternText {
+  lines: string[];
+  /** Fullscreen: true if the canvas is exactly the display's size; null in simulation/unknown. */
+  sizeOk: boolean | null;
+}
+
+/** Text of the test pattern. Sizes are real device pixels (not Windows-scaled). */
+export function testPatternText(info: OutputInfo | null, canvas: PixelSize): PatternText {
+  const lines = ['TEST PATTERN'];
+  let sizeOk: boolean | null = null;
+  const canvasText = `Canvas ${canvas.widthPx} × ${canvas.heightPx} px`;
+  if (info?.mode === 'fullscreen') {
+    sizeOk = coversDisplay(info, canvas);
+    const display = shownDisplaySize(info, canvas);
+    lines.push(info.displayName);
+    lines.push(
+      `Display ${display.widthPx} × ${display.heightPx} px · Windows scale ${Math.round(info.scaleFactor * 100)} %`,
+    );
+    lines.push(`${canvasText} — ${sizeOk ? 'matches the display' : 'DOES NOT MATCH THE DISPLAY'}`);
+  } else {
+    if (info?.mode === 'simulation') lines.push('Simulation window');
+    lines.push(canvasText);
+  }
+  lines.push('1-inch grid (uncalibrated)');
+  return { lines, sizeOk };
+}
+
 /**
- * Draws the temporary test pattern (roadmap 1.2): a 1-inch grid, a border on
- * the very edge pixels, centre cross-hairs and a label with the display name
- * and resolution, so the DM can check the player window is on the right
- * screen and fills it. Replaced by the real map renderer in step 1.3.
+ * Draws the setup test pattern: a 1-inch grid, a border on the very edge
+ * pixels, centre cross-hairs and the display name, the display's size and the
+ * canvas's measured size in device pixels. The size text turns red if the two
+ * don't match (the window is not exactly covering the display).
+ *
+ * `size` is the canvas's exact device-pixel size (from `devicePixelContentBoxSize`).
  */
-export function drawTestPattern(canvas: HTMLCanvasElement, info: OutputInfo | null): void {
+export function drawTestPattern(
+  canvas: HTMLCanvasElement,
+  info: OutputInfo | null,
+  size: PixelSize,
+): PatternText {
   const dpr = window.devicePixelRatio || 1;
-  const cssW = canvas.clientWidth;
-  const cssH = canvas.clientHeight;
-  const w = Math.round(cssW * dpr);
-  const h = Math.round(cssH * dpr);
+  const w = size.widthPx;
+  const h = size.heightPx;
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
+  const text = testPatternText(info, size);
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
+  if (!ctx) return text;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, w, h);
@@ -59,38 +96,25 @@ export function drawTestPattern(canvas: HTMLCanvasElement, info: OutputInfo | nu
   ctx.lineTo(w / 2 + cell / 2, h / 2);
   ctx.stroke();
 
-  const lines = testPatternLines(info, w, h);
-  const size = Math.max(14, Math.round(Math.min(w, h) / 22));
+  const { lines, sizeOk } = text;
+  const fontPx = Math.max(14, Math.round(Math.min(w, h) / 22));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const y0 = h / 2 - cell - lines.length * size * 0.75;
-  lines.forEach((text, i) => {
-    ctx.font = `${i === 0 ? 600 : 400} ${i === 0 ? size : Math.round(size * 0.7)}px "Segoe UI", system-ui, sans-serif`;
-    const y = y0 + i * size * 1.3;
-    const metrics = ctx.measureText(text);
+  const y0 = h / 2 - cell - lines.length * fontPx * 0.75;
+  lines.forEach((line, i) => {
+    ctx.font = `${i === 0 ? 600 : 400} ${i === 0 ? fontPx : Math.round(fontPx * 0.7)}px "Segoe UI", system-ui, sans-serif`;
+    const y = y0 + i * fontPx * 1.3;
+    const metrics = ctx.measureText(line);
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
     ctx.fillRect(
-      w / 2 - metrics.width / 2 - size / 3,
-      y - size * 0.6,
-      metrics.width + (size * 2) / 3,
-      size * 1.2,
+      w / 2 - metrics.width / 2 - fontPx / 3,
+      y - fontPx * 0.6,
+      metrics.width + (fontPx * 2) / 3,
+      fontPx * 1.2,
     );
-    ctx.fillStyle = i === 0 ? '#d9a441' : '#e8dcc4';
-    ctx.fillText(text, w / 2, y);
+    const isSizeLine = /^(Display|Canvas) /.test(line);
+    ctx.fillStyle = i === 0 ? '#d9a441' : sizeOk === false && isSizeLine ? TEXT_MISMATCH : TEXT_OK;
+    ctx.fillText(line, w / 2, y);
   });
-}
-
-export function testPatternLines(
-  info: OutputInfo | null,
-  outputW: number,
-  outputH: number,
-): string[] {
-  const lines = ['TEST PATTERN'];
-  if (info?.mode === 'fullscreen') {
-    lines.push(`${info.displayName} — ${info.widthPx} × ${info.heightPx}`);
-  } else if (info?.mode === 'simulation') {
-    lines.push('Simulation window');
-  }
-  lines.push(`Output ${outputW} × ${outputH} px · 1-inch grid (uncalibrated)`);
-  return lines;
+  return text;
 }

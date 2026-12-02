@@ -1,6 +1,7 @@
-// The player window's bridge: receive-only. It can ask for the current
-// published payload and listen for new ones; it cannot send commands or read
-// any DM state. The main process only ever sends it `publish()` output.
+// The player window's bridge: receive-only for scene data. It can ask for the
+// current published payload and listen for new ones; it cannot send commands
+// or read any DM state. The main process only ever sends it `publish()`
+// output. Its one outgoing message is its own canvas size (fullscreen check).
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type {
   OutputInfo,
@@ -8,6 +9,7 @@ import type {
   PlayerEventChannel,
   PlayerHello,
   PlayerInvokeChannel,
+  PlayerSendChannel,
 } from '../shared/api';
 import type { PlayerPayload } from '@tabletop/core';
 
@@ -30,6 +32,7 @@ function setInfo(i: OutputInfo) {
 const payloadChannel: PlayerEventChannel = 'player:payload';
 const infoChannel: PlayerEventChannel = 'player:outputInfo';
 const helloChannel: PlayerInvokeChannel = 'player:hello';
+const measuredChannel: PlayerSendChannel = 'player:measured';
 ipcRenderer.on(payloadChannel, (_e: IpcRendererEvent, p: PlayerPayload) => setPayload(p));
 ipcRenderer.on(infoChannel, (_e: IpcRendererEvent, i: OutputInfo) => setInfo(i));
 void ipcRenderer.invoke(helloChannel).then((hello: PlayerHello) => {
@@ -47,6 +50,13 @@ const api: PlayerApi = {
     infoListeners.add(listener);
     if (outputInfo) listener(outputInfo);
     return () => infoListeners.delete(listener);
+  },
+  reportMeasuredSize(size) {
+    ipcRenderer.send(measuredChannel, {
+      widthPx: Number(size.widthPx),
+      heightPx: Number(size.heightPx),
+      devicePixelRatio: Number(size.devicePixelRatio),
+    });
   },
 };
 

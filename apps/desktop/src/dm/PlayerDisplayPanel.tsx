@@ -117,6 +117,21 @@ export function PlayerDisplayPanel() {
         {statusText(state.status)}
       </p>
 
+      {state.output && (
+        <p
+          className={state.output.ok === false ? 'status error' : 'status'}
+          data-testid="output-size"
+          data-ok={state.output.ok === null ? 'unknown' : String(state.output.ok)}
+        >
+          Display {state.output.expected.widthPx} × {state.output.expected.heightPx} px ·{' '}
+          {state.output.measured
+            ? `player canvas ${state.output.measured.widthPx} × ${state.output.measured.heightPx} px — ${
+                state.output.ok ? 'exact fit' : 'does NOT match the display'
+              }`
+            : 'measuring the player canvas…'}
+        </p>
+      )}
+
       {state.status.kind === 'closed-by-user' && (
         <button type="button" onClick={() => run(window.tabletop.displays.reopenPlayer())}>
           Reopen player window

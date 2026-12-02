@@ -12,13 +12,16 @@ export function makeUserDataDir(): { dir: string; cleanup(): void } {
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-export async function launch(userDataDir: string): Promise<{ app: ElectronApplication; dm: Page }> {
-  const args = [mainEntry];
+export async function launch(
+  userDataDir: string,
+  opts: { args?: string[]; env?: Record<string, string> } = {},
+): Promise<{ app: ElectronApplication; dm: Page }> {
+  const args = [...(opts.args ?? []), mainEntry];
   // Chromium refuses to sandbox as root (CI containers); harmless elsewhere.
   if (process.platform === 'linux') args.unshift('--no-sandbox');
   const app = await electron.launch({
     args,
-    env: { ...process.env, TABLETOP_USER_DATA: userDataDir },
+    env: { ...process.env, TABLETOP_USER_DATA: userDataDir, ...opts.env },
   });
   const dm = await app.firstWindow();
   await dm.waitForLoadState('domcontentloaded');

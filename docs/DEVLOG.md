@@ -122,6 +122,23 @@ Branch: `main`
 
 ---
 
+## Session — M1.2 fullscreen-size fix + Step 1.3 Map rendering (2026-12-02)
+
+Branch: `main`
+
+**Part 1 — fix from the DM's M1.2 physical check**
+- [x] Record the M1.2 results in `docs/testing/M1.2-physical.md` (3 and 4 failed: 1934 × 1087 on a 1920 × 1080 screen;
+      Windows scale values were left blank in the report)
+- [x] Cause: frameless window kept Electron's default `thickFrame` → Windows' invisible 7 px resize borders
+      (left/right/bottom) counted into the window. Fix: `thickFrame: false` (+ no shadow/rounded corners)
+- [x] Safety net: player page measures its canvas (`devicePixelContentBoxSize`) → main refits / covers with
+      compensation (`output-fit.ts`); DM window + test pattern show display vs canvas size, red on mismatch
+- [x] Regression tests: unit (options, fitter, mixed-scale displays, fractional sizes) + e2e fullscreen size at
+      100/125/150 % (exact on Windows CI)
+- [ ] Pushed on its own; CI green
+
+---
+
 ## Handoff (for the next session)
 
 **State:** Step **1.2 done** (engine + two windows), ticked after green CI (run 46819249237). All work on

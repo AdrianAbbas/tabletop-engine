@@ -1,9 +1,15 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron';
 import { createCampaignState } from '@tabletop/core';
-import type { DmInvokeChannel, PlayerHello, PlayerInvokeChannel } from '../shared/api';
+import type {
+  DmInvokeChannel,
+  PlayerHello,
+  PlayerInvokeChannel,
+  PlayerSendChannel,
+} from '../shared/api';
 import { DisplayManager, type ScreenEvent, type ScreenLike } from './display-manager';
 import { Engine } from './engine';
+import { isValidMeasurement } from './output-fit';
 import { createPlayerWindow } from './player-window';
 import { hardenWebContents } from './security';
 import { loadPlayerSettings, savePlayerSettings, settingsPath } from './settings';
@@ -13,6 +19,9 @@ const isDev = !app.isPackaged && !!process.env['ELECTRON_RENDERER_URL'];
 // Lets the e2e tests use a throw-away settings folder.
 const userDataOverride = process.env['TABLETOP_USER_DATA'];
 if (userDataOverride) app.setPath('userData', userDataOverride);
+// E2E only (ignored in the packaged app): CI machines have one screen, so let
+// the fullscreen-size test put the player window on the DM's display.
+const allowDmDisplay = !app.isPackaged && process.env['TABLETOP_E2E_ALLOW_DM_DISPLAY'] === '1';
 
 function loadPage(win: BrowserWindow, page: 'dm' | 'player'): void {
   if (isDev) {
@@ -101,6 +110,7 @@ function start(): void {
     clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     setInterval: (fn, ms) => setInterval(fn, ms),
     clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
+    allowDmDisplay,
   });
 
   engine.onDmSnapshot((s) => sendToDm('engine:snapshot', s));
@@ -135,6 +145,12 @@ function start(): void {
   ipcMain.handle(playerHello, (e): PlayerHello => {
     if (!displays.isPlayerSender(e.sender.id)) throw new Error('not the player window');
     return { payload: engine.playerPayload, outputInfo: displays.outputInfo() };
+  });
+
+  const playerMeasured: PlayerSendChannel = 'player:measured';
+  ipcMain.on(playerMeasured, (e, size: unknown) => {
+    if (!displays.isPlayerSender(e.sender.id) || !isValidMeasurement(size)) return;
+    displays.reportMeasured(e.sender.id, size);
   });
 
   for (const ev of ['moved', 'move'] as const) dm.on(ev as 'move', () => displays.dmWindowMoved());

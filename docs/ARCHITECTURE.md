@@ -419,7 +419,89 @@ Integrated graphics (Radeon 780M class) should handle 1080p maps, fog and a few 
 
 ## 9. Open-source VTT survey
 
-*(Added in a following commit of this step — licences verified from each project's LICENSE file.)*
+### 9.1 How licences were checked
+
+- Each repository was shallow-cloned on 2026-12-02 and its **licence file was read from the HEAD commit** of the default branch. The table gives the file path and its first line.
+- Where no licence file exists, the source file headers and README were read instead, and that is stated.
+- README badges and GitHub's sidebar were not relied on.
+- Activity = date of the last commit on the default branch.
+- Policy for what we may do with each (ADR-0012):
+  - **Reuse** = use as a dependency, or copy code while keeping the notice.
+  - **Learn** = study ideas, algorithms and UX only. Never copy code.
+
+Not verifiable:
+- The Red Blob Games "2D visibility" article (the site is blocked from the build environment). Treated as **learn only**; we implement from the published algorithm.
+- Proprietary products (Foundry VTT, Arkenforge, TaleSpire, Encounter+, Fantasy Grounds, Shmeppy) have no source licence. **Learn only, from their public behaviour and docs.**
+
+### 9.2 Virtual tabletops
+
+| Project | Licence (file read → first line) | Last commit | Verdict | What it's good for |
+| --- | --- | --- | --- | --- |
+| [Foundry VTT](https://github.com/foundryvtt/foundryvtt) (issue tracker repo) | **No licence file**; product is proprietary | 2026-11 | **Learn** | The benchmark UX for walls, doors, vision and lighting. Its code is not available. |
+| [Owlbear Rodeo 1.0 Legacy](https://github.com/owlbear-rodeo/owlbear-rodeo-legacy) | **No licence file**; README "License": *"This project is for **personal** use only."* | 2023-12 (archived in practice) | **Learn** (source-available, not open source) | Simple, friendly fog and map UX |
+| [Owlbear Rodeo SDK](https://github.com/owlbear-rodeo/sdk) | `LICENSE` → "MIT License" | 2024-12 | Reuse (MIT) | Model for a future plugin/extension API |
+| [MapTool](https://github.com/RPTools/maptool) | `LICENSE` → "GNU AFFERO GENERAL PUBLIC LICENSE Version 3" | 2026-12 | **Learn** (AGPL) | Mature vision, lighting, fog and grid logic (Java) |
+| [dungeon-revealer](https://github.com/dungeon-revealer/dungeon-revealer) | `LICENSE` → "ISC License (ISC)" | 2023-03 (dormant) | **Reuse** (ISC) | Closest concept to ours: DM screen + player screen + fog reveal |
+| [PlanarAlly](https://github.com/Kruptein/PlanarAlly) | `LICENSE` → "MIT License" (© 2018 Darragh Van Tichelen) | 2026-11 | **Reuse** (MIT) | Best permissive reference for vision blockers, lighting and fog. TypeScript client + Python server. |
+| [Tabletop Club](https://github.com/drwhut/tabletop-club) | `LICENSE` → "MIT License" (assets licensed per item in CREDITS) | 2026-08 | Reuse code (MIT); check each asset | 3D Godot table, so mostly a design reference |
+| [Mythic Table](https://gitlab.com/mythicteam/mythictable) | `LICENSE` → "Copyright 2019-2021 Mythic Table / Licensed under the Apache License, Version 2.0" | 2026-11 | Reuse (Apache-2.0: keep licence + NOTICE) | Vue/.NET, so mostly a design reference |
+| [Ogres](https://github.com/samcf/ogres) | `LICENSE` → "GNU AFFERO GENERAL PUBLIC LICENSE Version 3" | 2026-10 | **Learn** (AGPL) | Lightweight VTT with a separate player window |
+| [Fari](https://github.com/farirpgs/fari-app) | `LICENSE` → "GNU AFFERO GENERAL PUBLIC LICENSE Version 3" | 2026-01 | **Learn** (AGPL) | — |
+| [AboveVTT](https://github.com/cyruzzo/AboveVTT) | `LICENSE` → "GNU AFFERO GENERAL PUBLIC LICENSE Version 3" | 2026-12 | **Learn** (AGPL) | — |
+| [Improved Initiative](https://github.com/cynicaloptimist/improved-initiative) | `license` → "Copyright (c) 2015 Evan Bailey / Permission is hereby granted…" (MIT text) | 2026-11 | **Reuse** (MIT) | Initiative tracker and condition timers (roadmap 4.4) |
+
+### 9.3 Projector tables, tracking and calibration
+
+| Project | Licence (file read) | Last commit | Verdict | What it's good for |
+| --- | --- | --- | --- | --- |
+| [Material Plane](https://github.com/MaterialFoundry/MaterialPlane) (+ `_Foundry`, `_Hardware`, `_Sensor` repos) | **No licence file** in any of the four repos. Only bundled third-party libraries in the firmware carry their own licences. | 2025-06 / 2026-06 | **Learn** | **Closest prior art for tracking physical minis:** IR-LED bases + IR sensor above the table, for Foundry VTT. Its docs on sensor placement and calibration are valuable design input for our IR fallback. |
+| [AR-Projection-Mapping](https://github.com/ddelago/AR-Projection-Mapping) | **No licence file** | 2019-08 | **Learn** | ChArUco camera–projector calibration + perspective transform: the same approach as our phase 1 |
+| [ARTT](https://github.com/SWiT/ARTT) | `LICENSE.md` → "GNU GENERAL PUBLIC LICENSE Version 3" | 2025-03 | **Learn** (GPL) | Projector + webcam AR table |
+| [table-top-down](https://github.com/brownian-motion/table-top-down) | `LICENSE.md` → "GNU GENERAL PUBLIC LICENSE Version 3" | 2022-08 | **Learn** (GPL) | — |
+| [PapARt](https://github.com/natar-io/PapARt) | `LICENSE` → "GNU LESSER GENERAL PUBLIC LICENSE Version 3" | 2023-08 | **Learn** (LGPL, Java/Processing; not practical as a dependency) | Projector–camera tabletop AR toolkit, research-grade |
+| [ProCamTracker](https://github.com/bytedeco/procamtracker) | `LICENSE.txt` → "GNU GENERAL PUBLIC LICENSE Version 2" | 2023-06 | **Learn** (GPL) | Tracking in projector–camera systems |
+| [procam-calibration](https://github.com/kamino410/procam-calibration) | `LICENSE` → "MIT License" (© 2019 kamino410) | 2022-03 | **Reuse** (MIT) | **Gray-code projector–camera calibration in Python/OpenCV**: a direct starting point for roadmap 3.3 phase 2 |
+
+### 9.4 Libraries we plan to depend on
+
+| Library | Licence (file read) | Verdict / use |
+| --- | --- | --- |
+| [PixiJS](https://github.com/pixijs/pixijs) | `LICENSE` → "The MIT License" | Dependency: renderer |
+| [pixi-viewport](https://github.com/davidfig/pixi-viewport) | `LICENSE` → "The MIT License (MIT)"; peer `pixi.js >=8` | Dependency candidate: pan/zoom in the DM view |
+| [particle-emitter](https://github.com/pixijs-userland/particle-emitter) | `LICENSE` → "The MIT License (MIT)" | **Not usable**: peer dependencies `@pixi/core >=6.0.4 <8.0.0` (no PixiJS v8). Use PixiJS v8's own particle container and borrow config ideas. |
+| [Electron](https://github.com/electron/electron) | `LICENSE` → "Copyright (c) Electron contributors … Permission is hereby granted" (MIT) | Dependency. Ship Chromium's third-party notices. |
+| [electron-builder](https://github.com/electron-userland/electron-builder) | `LICENSE` → "The MIT License (MIT)" | Dependency: packaging |
+| [zod](https://github.com/colinhacks/zod) | `LICENSE` → "MIT License" | Dependency: schemas |
+| [Howler.js](https://github.com/goldfire/howler.js) | `LICENSE.md` → "Copyright (c) 2013-2020 James Simpson and GoldFire Studios … Permission is hereby granted" (MIT) | Optional dependency (ADR-0010) |
+| [visibility-polygon-js](https://github.com/byronknoll/visibility-polygon-js) | **No licence file.** `visibility_polygon.js` header: *"This code is released into the public domain - attribution is appreciated but not required."* | Reuse: port to TypeScript in `packages/core` with attribution (roadmap 2.3) |
+| [polygon-clipping](https://github.com/mfogel/polygon-clipping) | `LICENSE.md` → "The MIT License (MIT)" (includes w8r/martinez portions) | Dependency candidate: union of vision polygons |
+| [martinez](https://github.com/w8r/martinez) | `LICENSE` → "MIT License" | Alternative to the above |
+| [Clipper2](https://github.com/AngusJohnson/Clipper2) | `LICENSE` → "Boost Software License - Version 1.0" | Reference / C++ (also usable in Python) |
+| [js-angusj-clipper](https://github.com/xaviergonz/js-angusj-clipper) | `LICENSE` → "MIT License" | Alternative (WASM Clipper 1) |
+| [clipper-lib](https://github.com/junmer/clipper-lib) | **No licence file**; `clipper.js` header: *"subject to Boost Software License Ver 1"* | Usable but stale (2019); prefer the above |
+| [earcut](https://github.com/mapbox/earcut) | `LICENSE` → "ISC License" | Already a PixiJS dependency (triangulation) |
+| [rot.js](https://github.com/ondras/rot.js) | `license.txt` → "Copyright (c) 2012-now(), Ondrej Zara … Redistribution and use … permitted" (BSD-3 text) | Learn/reuse: grid shadowcasting (we need continuous geometry, so mostly a reference) |
+| [OneEuroFilter](https://github.com/casiez/OneEuroFilter) | **No root licence file.** `typescript/src/OneEuroFilter.ts` header: "Copyright 2019 Inria / BSD License https://opensource.org/licenses/BSD-3-Clause" | Reuse (BSD-3, keep Inria notice) for tracking smoothing, Python and TS |
+| [OpenCV](https://github.com/opencv/opencv) | `LICENSE` → "Apache License Version 2.0" | Dependency. ArUco is in the main `objdetect` module. |
+| [opencv_contrib](https://github.com/opencv/opencv_contrib) | `LICENSE` → "Apache License Version 2.0" | Dependency for `structured_light` (Gray code) |
+| [opencv-python](https://github.com/opencv/opencv-python) | `LICENSE.txt` MIT (packaging); `LICENSE-3RD-PARTY.txt` → "OpenCV library is redistributed within opencv-python package…" | Dependency. Review the bundled third-party notices before shipping (6.3). |
+| [AprilTag](https://github.com/AprilRobotics/apriltag) | `LICENSE.md` → "BSD 2-Clause License" | Dependency option |
+| [pupil-apriltags](https://github.com/pupil-labs/apriltags) | `LICENSE` → "Original Apriltag code is: BSD-2-Clause …" | Dependency option (Python bindings) |
+
+### 9.5 Strategy
+
+1. **Don't fork a VTT.** None of the permissive ones has the architecture we need: a separate player process with engine-side filtering, table-mm coordinates and a vision pipeline. The copyleft ones (MapTool, Ogres) would force their licence on us. We build our own engine on permissive libraries.
+2. **Reuse code (with attribution) from:**
+   - visibility-polygon-js (line of sight)
+   - OneEuroFilter (smoothing)
+   - procam-calibration (Gray-code calibration)
+   - PlanarAlly and dungeon-revealer, for specific algorithms if useful
+3. **Study but never copy:**
+   - MapTool and Foundry, for the vision/lighting rule set and UX
+   - Material Plane, for the IR tracking fallback
+   - Owlbear Legacy, for simple UX
+   - ARTT/ProCamTracker/PapARt, for procam ideas
+4. **Attribution:** keep the notices in copied files; from 6.3 the installer ships a generated `THIRD_PARTY_NOTICES`.
 
 ---
 

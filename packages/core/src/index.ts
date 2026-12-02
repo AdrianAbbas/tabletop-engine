@@ -18,3 +18,4 @@ export * from './publish';
 export * from './grid/geometry';
 export * from './calibration/homography';
 export * from './calibration/output';
+export * from './grid/map-size';

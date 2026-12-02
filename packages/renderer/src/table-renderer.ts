@@ -753,28 +753,28 @@ export class TableRenderer {
       });
     } else {
       fineGrid(spec.gridMm, 0.4);
-      // A row of numbered squares centred on the table, like a ruler.
+      // A row of numbered squares on the grid's middle row, like a ruler.
       const n = spec.squares;
       const s = spec.gridMm;
-      const x0 = -(n / 2) * s;
+      const x0 = -Math.floor(n / 2) * s;
       for (let i = 0; i < n; i++) {
         const pts = [
-          { x: x0 + i * s, y: -s / 2 },
-          { x: x0 + (i + 1) * s, y: -s / 2 },
-          { x: x0 + (i + 1) * s, y: s / 2 },
-          { x: x0 + i * s, y: s / 2 },
+          { x: x0 + i * s, y: 0 },
+          { x: x0 + (i + 1) * s, y: 0 },
+          { x: x0 + (i + 1) * s, y: s },
+          { x: x0 + i * s, y: s },
         ].map(toScreen);
         polygon(pts).fill({ color: i % 2 === 0 ? OVERLAY_COLOR : OVERLAY_ACCENT, alpha: 0.85 });
       }
       for (let i = 0; i <= n; i++) {
-        const a = toScreen({ x: x0 + i * s, y: -s });
-        const b = toScreen({ x: x0 + i * s, y: s });
+        const a = toScreen({ x: x0 + i * s, y: -s / 2 });
+        const b = toScreen({ x: x0 + i * s, y: s * 1.5 });
         g.moveTo(a.x, a.y).lineTo(b.x, b.y);
-        const t = toScreen({ x: x0 + i * s, y: -s * 1.5 });
+        const t = toScreen({ x: x0 + i * s, y: -s });
         label(String(i), t.x, t.y, 20);
       }
       g.stroke({ width: Math.max(px, 1), color: OVERLAY_COLOR });
-      const below = toScreen({ x: 0, y: s * 1.9 });
+      const below = toScreen({ x: x0 + (n / 2) * s, y: s * 2.5 });
       label(spec.label, below.x, below.y, 24);
     }
   }

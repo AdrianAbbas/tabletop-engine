@@ -2,6 +2,12 @@ import { useState } from 'react';
 import {
   createScene,
   LAYER_IDS,
+  mapPxPerSquare,
+  mapSquaresWide,
+  MM_PER_INCH,
+  sizeMapByPxPerSquare,
+  sizeMapInSquares,
+  type Grid,
   type Command,
   type LayerId,
   type MapItem,
@@ -9,6 +15,7 @@ import {
 } from '@tabletop/core';
 import { containSize, measureMedia } from '@tabletop/renderer';
 import type { EngineSnapshot, MapImport, TableArea } from '../shared/api';
+import { NumberField } from './GridPanel';
 import { errorText } from './hooks';
 
 const LAYER_NAMES: Record<LayerId, string> = {
@@ -48,7 +55,8 @@ export function ScenePanel({ snapshot, scene, tableMm, mapErrors }: Props) {
     if (!imp) return;
     setWarnings(imp.warnings);
     // Size: as large as fits the table area, keeping the file's aspect ratio.
-    const natural = await measureMedia(imp.url, imp.asset).catch(() => ({ width: 16, height: 9 }));
+    const measured = await measureMedia(imp.url, imp.asset).catch(() => null);
+    const natural = measured ?? { width: 16, height: 9 };
     const size = containSize(natural, tableMm);
     const map: MapItem = {
       id: crypto.randomUUID(),
@@ -63,6 +71,9 @@ export function ScenePanel({ snapshot, scene, tableMm, mapErrors }: Props) {
       opacity: 1,
       visible: true,
       loop: imp.media === 'video',
+      ...(measured && measured.width > 0 && measured.height > 0
+        ? { sourceWidthPx: measured.width, sourceHeightPx: measured.height }
+        : {}),
     };
     const commands: Command[] = [];
     let sceneId = scene?.id;
@@ -161,6 +172,15 @@ export function ScenePanel({ snapshot, scene, tableMm, mapErrors }: Props) {
               >
                 Remove
               </button>
+              <MapSize
+                map={m}
+                grid={scene.grid}
+                onResize={(patch) =>
+                  run(() =>
+                    engine.execute({ type: 'map.update', sceneId: scene.id, mapId: m.id, patch }),
+                  )
+                }
+              />
               {mapErrors[m.id] && <p className="error map-error">{mapErrors[m.id]}</p>}
             </li>
           ))}
@@ -216,5 +236,53 @@ export function ScenePanel({ snapshot, scene, tableMm, mapErrors }: Props) {
         </p>
       )}
     </section>
+  );
+}
+
+const round = (v: number, digits = 2) => String(Math.round(v * 10 ** digits) / 10 ** digits);
+
+/**
+ * Map size in grid squares (roadmap 1.4): how many squares wide the map is,
+ * or how many of the file's pixels make one square. One map square then
+ * equals one grid cell on the table (e.g. 5 ft = 1 inch).
+ */
+function MapSize({
+  map,
+  grid,
+  onResize,
+}: {
+  map: MapItem;
+  grid: Grid;
+  onResize(patch: ReturnType<typeof sizeMapInSquares>): void;
+}) {
+  const across = mapSquaresWide(map, grid);
+  const down = map.heightMm / grid.sizeMm;
+  const pxPer = mapPxPerSquare(map, grid);
+  const inches = (mm: number) => round(mm / MM_PER_INCH, 1);
+  return (
+    <div className="map-size" data-testid="map-size">
+      <NumberField
+        label={`Squares wide (${map.name})`}
+        value={Math.round(across * 100) / 100}
+        min={0.5}
+        max={1000}
+        step={1}
+        onCommit={(n) => onResize(sizeMapInSquares(map, grid, n))}
+      />
+      {pxPer !== null && (
+        <NumberField
+          label={`Pixels per square (${map.name})`}
+          value={Math.round(pxPer * 100) / 100}
+          min={1}
+          max={10000}
+          step={1}
+          onCommit={(px) => onResize(sizeMapByPxPerSquare(map, grid, px))}
+        />
+      )}
+      <p className="hint map-size-text">
+        {round(across, 1)} × {round(down, 1)} squares · {inches(map.widthMm)} ×{' '}
+        {inches(map.heightMm)} in on the table
+      </p>
+    </div>
   );
 }

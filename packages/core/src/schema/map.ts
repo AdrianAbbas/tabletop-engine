@@ -25,6 +25,12 @@ export const MapItemSchema = z.strictObject({
   visible: z.boolean(),
   /** Videos only: loop playback seamlessly. Ignored for images. */
   loop: z.boolean(),
+  /**
+   * The file's own size in pixels, if known (set on import). Lets the DM size
+   * the map by "pixels per grid square". DM-only: never published.
+   */
+  sourceWidthPx: z.number().int().positive().optional(),
+  sourceHeightPx: z.number().int().positive().optional(),
 });
 export type MapItem = z.infer<typeof MapItemSchema>;
 

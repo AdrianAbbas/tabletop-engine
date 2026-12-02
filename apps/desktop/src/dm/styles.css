@@ -283,3 +283,221 @@ input[type='checkbox'] {
   margin: 0;
   color: var(--danger);
 }
+
+.map-size {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  padding: 0.25rem 0 0.5rem 1.5rem;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--border);
+}
+
+.map-size .field {
+  min-width: 0;
+}
+
+.map-size .field > span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-size-text {
+  grid-column: 1 / -1;
+}
+
+.field-row {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+input[type='number'],
+input[type='text'] {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.5rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+input[type='color'] {
+  width: 3rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 0.1rem;
+}
+
+input[type='range'] {
+  accent-color: var(--accent);
+}
+
+/* Calibration wizard (step 1.4): takes the map viewport's place. */
+.wizard {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  outline: none;
+}
+
+.wizard:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.wizard-header {
+  padding: 1rem 1.25rem 0;
+}
+
+.wizard-header h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+}
+
+.wizard-steps {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.wizard-steps li {
+  counter-increment: step;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.wizard-steps li::before {
+  content: counter(step) '. ';
+}
+
+.wizard-steps li.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.wizard-steps li.done {
+  color: var(--fg);
+}
+
+.wizard-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 1.25rem;
+  padding: 1rem 1.25rem;
+  overflow: auto;
+}
+
+.wizard-text {
+  flex: 0 0 22rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.wizard-text p,
+.wizard-text ol {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.wizard-text ol {
+  padding-left: 1.25rem;
+}
+
+kbd {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 0.3rem;
+  font-size: 0.85em;
+  background: var(--bg);
+}
+
+.wizard-footer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.wizard-footer .spacer {
+  flex: 1;
+}
+
+.miniature {
+  flex: 1;
+  min-width: 16rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.miniature svg {
+  width: 100%;
+  max-height: 60vh;
+  background: #000;
+  border-radius: 6px;
+  touch-action: none;
+  user-select: none;
+}
+
+.mini-output {
+  fill: #0b0b0b;
+  stroke: #555;
+  stroke-width: 0.2%;
+}
+
+.mini-warp {
+  fill: #1d1a15;
+  stroke: var(--accent);
+  stroke-width: 0.25%;
+  stroke-dasharray: 1% 0.6%;
+}
+
+.mini-square {
+  fill: rgba(255, 255, 255, 0.2);
+  stroke: #fff;
+  stroke-width: 0.2%;
+  cursor: move;
+}
+
+.mini-handle {
+  fill: var(--accent);
+  cursor: nwse-resize;
+}
+
+.mini-corner {
+  cursor: grab;
+}
+
+.mini-corner circle {
+  fill: #000;
+  stroke: var(--accent);
+  stroke-width: 0.3%;
+}
+
+.mini-corner text {
+  fill: var(--accent);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.mini-corner.selected circle {
+  fill: var(--accent);
+}
+
+.mini-corner.selected text {
+  fill: #000;
+}

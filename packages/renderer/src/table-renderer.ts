@@ -38,6 +38,8 @@ export interface TableRendererOptions {
    * Default 60.
    */
   maxFps?: number | null;
+  /** Called after each drawn frame (diagnostics and tests). */
+  onFrame?(renders: number): void;
   /** Size of the drawing area in CSS px and the device-pixel ratio. */
   width: number;
   height: number;
@@ -305,7 +307,10 @@ export class TableRenderer {
     app.ticker.stop();
     const frame = (now: number) => {
       if (this.#destroyed) return;
-      if (this.#pacer.shouldRender(now)) app.render();
+      if (this.#pacer.shouldRender(now)) {
+        app.render();
+        this.#opts.onFrame?.(this.#pacer.renders);
+      }
       this.#raf = requestAnimationFrame(frame);
     };
     this.#raf = requestAnimationFrame(frame);

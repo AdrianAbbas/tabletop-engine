@@ -59,6 +59,7 @@ async function createRenderer(): Promise<TableRenderer | null> {
       height,
       resolution: dpr,
       maxFps: info?.refreshHz ?? 60,
+      onFrame: (n) => (output.dataset['renders'] = String(n)),
       assetUrl: (asset) =>
         asset.startsWith('tabletop-asset://')
           ? asset
@@ -141,7 +142,6 @@ function updateDataset() {
     .filter((g): g is number => g !== null);
   output.dataset['videoMaxLoopGapMs'] = gaps.length ? String(Math.round(Math.max(...gaps))) : '';
   output.dataset['mapErrors'] = [...mapErrors.values()].join(' | ');
-  output.dataset['renders'] = String(stats?.renders ?? 0);
   output.dataset['maxFps'] = String(stats?.maxFps ?? 'uncapped');
 }
 setInterval(updateDataset, 250);

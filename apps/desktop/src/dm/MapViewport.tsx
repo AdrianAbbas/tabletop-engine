@@ -68,6 +68,8 @@ export function MapViewport({ scene, tableMm, paused, maxFps, onMapError }: Prop
       resolution: window.devicePixelRatio || 1,
       assetUrl: (asset) => `tabletop-asset://session/${encodeURIComponent(asset)}`,
       onMapError: (id, msg) => errorRef.current(id, msg),
+      // For automated tests: frames drawn (set directly, no React re-render).
+      onFrame: (n) => (host.dataset['renders'] = String(n)),
     }).then(
       (created) => {
         if (cancelled) created.destroy();
@@ -105,13 +107,6 @@ export function MapViewport({ scene, tableMm, paused, maxFps, onMapError }: Prop
   useEffect(() => {
     renderer?.setMaxFps(maxFps);
   }, [renderer, maxFps]);
-  // For automated tests: how many frames the preview has drawn (set directly, no React re-render).
-  useEffect(() => {
-    if (!renderer) return;
-    const host = hostRef.current!;
-    const t = setInterval(() => (host.dataset['renders'] = String(renderer.stats().renders)), 250);
-    return () => clearInterval(t);
-  }, [renderer]);
 
   // Pan with any mouse button, zoom with the wheel (native listener: React's is passive).
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);

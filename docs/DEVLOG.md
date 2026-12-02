@@ -47,7 +47,7 @@ Branch: `main` (step-0.1-scaffold fast-forward merged into `main`; work directly
 - [x] Hardware list with current CAD prices (Ontario-shipping retailers, links)
 - [x] Open-source VTT survey with licenses verified from each LICENSE file
 - [x] `docs/testing/hardware-spike.md` — plain-English weekend camera test guide
-- [ ] Final push without `[skip ci]`; CI green
+- [x] Final push without `[skip ci]`; CI green (run 46812996341: Linux app ✓, vision ✓, Windows e2e + build ✓)
 - [x] Handoff updated. **0.2 stays unticked in the roadmap until the DM approves the doc.**
 
 ---

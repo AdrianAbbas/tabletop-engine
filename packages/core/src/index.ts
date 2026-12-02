@@ -12,3 +12,5 @@ export * from './schema/migrations';
 export * from './commands/schema';
 export * from './commands/apply';
 export * from './commands/history';
+
+export * from './publish';

@@ -201,6 +201,12 @@ Branch: `main`
 - [x] Flake fix: run 46852361893 passed with 2 Linux tests green only on retry — the "Simulation mode" checkbox is
       controlled by state that arrives over IPC, so right after a click React showed it unchecked again and
       Playwright's `check()` failed. The checkbox now shows the click at once (`PlayerDisplayPanel.tsx`)
+- [x] Run 46853829566 failed once on Windows: during the benchmark the player drew 1–5 frames in 2 s while the page's
+      frame clock ran at 35–58 Hz. Not reproduced since (Linux ×4 locally, then CI). The symptom matches a real bug:
+      the render loop scheduled its next frame *after* drawing, so a single exception while drawing would have
+      stopped the table output for good. Fixed: next frame scheduled first, errors caught, counted and logged
+      (`data-render-errors`); the e2e prints mode/animating/errors. **If it shows up again, read that line.**
+- [x] Final CI green: run 46854776256 (Linux e2e 26/26, Windows e2e 24/24 + build, vision ✓, no flaky retries)
 
 ---
 

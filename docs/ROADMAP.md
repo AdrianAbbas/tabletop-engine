@@ -72,7 +72,7 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   perfectly square to the table; its own digital keystone stays off), plus
   rotate and **rear-projection mirror** options.
   *Accept:* automated math tests; 🔧 DM measures 12 squares = 12 in ± 1 mm.
-  — *Ticked 2026-12-02 after green CI (run 46852361893). 🔧 Pending: the DM's ruler check on the TV and the
+  — *Ticked 2026-12-02 after green CI (run 46854776256). 🔧 Pending: the DM's ruler check on the TV and the
   projector (`docs/testing/M1.4-physical.md`); calibration accuracy is unverified until then.*
 - [ ] **1.5 Manual fog of war** ✅ — brush/eraser (adjustable), rect/circle/polygon
   reveal, re-fog, hide/reveal all, undo/redo, DM sees fog semi-transparent,

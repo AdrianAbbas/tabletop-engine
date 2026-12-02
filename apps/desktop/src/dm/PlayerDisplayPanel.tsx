@@ -101,7 +101,13 @@ export function PlayerDisplayPanel() {
         <input
           type="checkbox"
           checked={state.simulation}
-          onChange={(e) => run(window.tabletop.displays.setSimulation(e.target.checked))}
+          onChange={(e) => {
+            const on = e.target.checked;
+            // Show the click at once (the main process confirms a moment later),
+            // so the controlled checkbox doesn't flip back while waiting.
+            setState((s) => (s ? { ...s, simulation: on } : s));
+            run(window.tabletop.displays.setSimulation(on));
+          }}
         />
         <span>
           Simulation mode — show the player output in a normal window (no second display needed)

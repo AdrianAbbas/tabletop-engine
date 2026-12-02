@@ -198,6 +198,9 @@ Branch: `main`
       before, 46851769584, failed one Windows check: the runner's screen fits fewer than 13 grid lines at 100 px, so the
       12-square measurement now uses as many squares as fit)
 - [x] Tick 1.4 in the roadmap (🔧 ruler check by the DM pending)
+- [x] Flake fix: run 46852361893 passed with 2 Linux tests green only on retry — the "Simulation mode" checkbox is
+      controlled by state that arrives over IPC, so right after a click React showed it unchecked again and
+      Playwright's `check()` failed. The checkbox now shows the click at once (`PlayerDisplayPanel.tsx`)
 
 ---
 

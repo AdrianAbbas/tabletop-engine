@@ -189,65 +189,89 @@ Branch: `main`
       ≤ 0.1 px from the exact homography), mirror, calibration patterns (square / corners / check)
 - [x] Main: `calibration.json` profiles (`CalibrationStore`), the display's profile loads automatically,
       table area follows the calibration, wizard preview over IPC (validated)
-- [ ] DM UI: grid settings, calibration panel + wizard, map size in grid squares
-- [ ] E2E tests, `docs/testing/M1.4-physical.md`
+- [x] DM UI: grid panel, table calibration panel + 4-step wizard (square/ruler → corners + rotate + mirror → 12-square
+      check → save as named profile), map size in grid squares / pixels per square
+- [x] E2E `calibration.spec.ts` (grid types measured in player pixels; wizard → profile → auto-load on relaunch; warp,
+      mirror, cancel; map sizing); `docs/testing/M1.4-physical.md`
+- [x] Pushed parts with `[skip ci]` (`21d43e6`, `3e922aa`)
 - [ ] Final push without `[skip ci]`; CI green; tick 1.4
+
+---
+
+### Notes (frame cap + step 1.4)
+
+- Local: lint ✓, typecheck ✓, Vitest 225/225 ✓ (new: frame pacer 8, grid geometry 13, calibration 16, map size 6,
+  calibration store 7, display manager +7), Playwright e2e 26/26 ✓ (Linux, xvfb).
+- **Frame cap:** Chromium drives `requestAnimationFrame` from one monitor's vsync (on the DM's PC apparently the fast
+  main monitor), so the player ran at 238 fps on a 59 Hz projector. `TableRenderer` now runs its own frame loop with
+  `FramePacer`: at most the window's display refresh rate (`OutputInfo.refreshHz` / `DisplayPanelState.dmRefreshHz`,
+  from Electron's `displayFrequency`, 60 if unknown; 10 % jitter tolerance), nothing while nothing changes (videos and
+  GIFs keep it going), uncapped only during the benchmark. Pixi's app ticker is stopped; `Ticker.shared` still runs
+  (GIF frames), videos update via `requestVideoFrameCallback`. E2E hook `TABLETOP_E2E_REFRESH_HZ`.
+- **Output calibration chain** (`packages/core/src/calibration/output.ts`): table-mm × `pxPerMm` (device px) → rotate
+  0/90/180/270 about the output centre → 4-corner homography warp (corners as fractions of the output) → mirror
+  left-right. The renderer does scale + rotation in the view, then (warp on) renders the flat output to a
+  RenderTexture drawn through a 64 × 36 mesh (≤ 0.1 px from the exact warp, tested), then mirrors the whole stage.
+  Outside the warped picture stays black. Warp corners are in "as seen on the table" space (before the mirror), so
+  the wizard's handles match what the DM sees even with rear projection.
+- **Profiles:** `<userData>/calibration.json` (`CalibrationStore`): profiles + the profile last used per display
+  (key = display name + resolution; `''` = the DM chose None). A display with no remembered choice gets the newest
+  profile made on a display with the same name and resolution. Simulation mode is never calibrated.
+- **Table area** (`DisplayManager.tableMm()`) now comes from the chosen display's calibration; new maps are sized
+  "contain" into it as before. The DM viewport's gold frame follows.
+- **Grid:** always drawn from the scene (`showGrid` is gone); lines never thinner than 1 device px. Hex: each cell
+  draws 3 of its 6 edges so semi-transparent lines aren't doubled. The setup test pattern ignores the calibration
+  on purpose (it checks the window fit) and says so.
+- `MapItem` gained optional `sourceWidthPx/sourceHeightPx` (set on import; DM-only, not published; no schema bump —
+  optional fields keep old data valid).
 
 ---
 
 ## Handoff (for the next session)
 
-**State:** Step **1.3 done** (map rendering), plus the fullscreen-size fix from the DM's M1.2 check. All work on
-`main`. Next is **1.4 Grid + physical calibration** (or 0.3 if the DM asks). Do only the step the DM asks for.
-🔧 Pending: the DM runs `docs/testing/M1.3-physical.md` (includes re-checking the fullscreen fix at different
-Windows scales and the benchmark on both PCs) and sends the two `benchmark-*.json` files; record them there.
-The 1.3 fps acceptance (≥ 58 fps median on the Aurora R8) is only met once that benchmark file says so.
+**State:** Step **1.4 done** (grid + physical calibration, incl. output warp + mirror), plus the frame-cap fix after
+the M1.3 benchmark. All work on `main`. Next is **1.5 Manual fog of war** (or 0.3 if the DM asks). Do only the step
+the DM asks for.
+🔧 Pending from the DM: `docs/testing/M1.4-physical.md` on the TV now and on the projector later (acceptance:
+12 squares = 12 in ± 1 mm on the projector); the **Aurora R8 benchmark** from `docs/testing/M1.3-physical.md`
+(the 1.3 fps target is unverified until then). M1.3 checks on the main PC: all OK, benchmark 238.1 fps median
+(`docs/testing/benchmarks/main-pc-2026-12-02.json`, uncapped benchmark — still comparable after the frame cap).
 
 **DM's hardware:** see CLAUDE.md / ARCHITECTURE §8.0 (budget projector, existing webcam; targets on the
 Aurora R8 / RTX 2060).
 
-**Fullscreen player window (don't regress):** `player-window-options.ts` — frameless, `thickFrame` on (real
-Windows fullscreen = the monitor's exact physical rect at any scale; without it Electron fakes fullscreen with
-DIP bounds) and **`resizable: true`** (`resizable: false` makes Electron pin min/max size, inflated on Windows by
-the 7 px invisible borders → 1934 × 1087). Safety net: the player page reports its measured device-pixel size
-(`player:measured`), `DisplayManager` + `output-fit.ts` refit/cover on mismatch (max 4 attempts), the test pattern
-and DM panel show display vs canvas size (red on mismatch). `shared/output-size.ts` accepts the two neighbouring
-whole pixels when DIP × scale isn't whole. Chromium's `--force-device-scale-factor` is bogus on Windows (double
-scaling) — only use it on Linux.
+**Rendering loop (don't regress):** `TableRenderer` draws only through `FramePacer` (`frame-pacer.ts`): capped at
+the display refresh, idle when nothing changes, uncapped only for the benchmark (`setMaxFps(null)`). Anything that
+changes what's on screen must call `invalidate()` (setScene/setView/resize/overlay/grid already do); animated media
+set `animating`. Don't restart Pixi's app ticker. `onFrame` reports drawn frames (`data-renders` in tests).
 
-**What 1.3 built (what 1.4 builds on):**
-- `packages/renderer`: `TableRenderer.create({container, width, height, resolution, assetUrl, onMapError})`,
-  `setScene(RenderScene | null)` (= published scene shape: background colour, layers, maps, grid),
-  `setView({centerMm, pxPerMm, rotationDeg})`, `resize()`, `setShowGrid()`, `stats()`, `gpuDescription()`.
-  World container = table-mm; layers background/map/foreground; grid Graphics above the maps (square only, drawn
-  only when `showGrid` — 1.4 adds grid display/settings and should switch it on from the scene's grid).
-  `view.ts` (pure maths, `UNCALIBRATED_PX_PER_MM` = 96 px/in — 1.4 replaces with calibration and adds the output
-  warp/mirror as the last step), `video-loop.ts` (`SeamlessLoop`), `frame-stats.ts`, `media.ts`.
-  Needs `import 'pixi.js/unsafe-eval'` (our CSP forbids eval) — already in `table-renderer.ts`.
-- Table area = player display's DIP size at 96 px/in, centred on (0, 0) (`DisplayManager.tableMm()`, default
-  1920 × 1080 if no display). Fullscreen player view = `DEFAULT_VIEW`; simulation fits the table area into the window.
-  New maps are sized "contain" into the table area.
-- Assets: `main/asset-store.ts` (session folder, random names so the payload never carries DM file names; range
-  requests; `builtin` host for the benchmark video). **1.6 must move this into the campaign's `assets/` folder.**
-  Map names (= original file names) stay DM-only.
-- Video maps: `loop: true` on import; two `<video>` copies alternate (no seek on screen). GIFs decode all frames
-  up front (`GifSource`) — very large GIF maps use a lot of memory.
-- `main/video-codec.ts`: AV1/H.264/HEVC/VP9/VP8 detection; `AV1_WARNING` text.
-- Benchmark: `main/benchmark.ts` (report + save), player `runBenchmark()`; DM preview pauses while it runs. Fog
-  joins the benchmark scene in 1.5 (roadmap says video + grid + fog).
-- DM UI: `dm/App.tsx` + `ScenePanel`, `MapViewport` (DM camera only, never published), `PlayerToolsPanel`,
-  `PlayerDisplayPanel`. The e2e test `dm-window.spec.ts` lists every control by name — update it when adding one.
-- Resources shipped next to the exe (`electron-builder.yml` `extraResources`): `resources/samples/`,
-  `resources/benchmark/benchmark-4k.mp4` (5.6 MB). Regenerate all media with `scripts/make-media.sh`.
-- E2E hooks (ignored when packaged): `TABLETOP_E2E_ALLOW_DM_DISPLAY`, `TABLETOP_E2E_BENCHMARK_MS`,
-  `TABLETOP_E2E_BENCHMARK_DIR`. Map file dialog is mocked in tests via `dialog.showOpenDialog`.
-  Screenshot baselines exist for Linux only (`maps.spec.ts-snapshots/`); every platform also checks pixel colours.
+**Fullscreen player window (unchanged, don't regress):** `player-window-options.ts` — frameless, `thickFrame` on,
+**`resizable: true`**; safety net `output-fit.ts`. See the 1.2/1.3 notes above.
 
-**Known limitations:** maps aren't real size yet (1.4); no grid on normal maps yet (1.4); imports are forgotten on
-quit (1.6); GIF memory as above; fullscreen size on real mixed-scale multi-monitor setups only verified by the
-unit tests until the DM's M1.3 check; the fps target is unverified until the DM's Aurora R8 benchmark.
+**What 1.4 built (what 1.5+ builds on):**
+- `packages/core`: `grid/geometry.ts` (square/hex segments, `hexAt`, `hexCenter`, `squareAt` — use these for
+  snapping/measuring later), `grid/map-size.ts`, `calibration/homography.ts`, `calibration/output.ts`
+  (`OutputGeometry`, `OutputCalibration`, `tableToOutput`/`outputToTable`, `tableAreaMm`). Camera↔projector
+  calibration (3.3) should produce the same `OutputGeometry` warp (or replace the 4 corners with a camera-measured
+  homography) so the renderer path stays the same.
+- `packages/renderer`: `setOutputCalibration(mirror, corners | null)`, `setOverlay(CalibrationOverlay | null)`,
+  grid from the scene. **Fog (1.5) goes inside `#world`** (table-mm) above the grid so it is warped with the map;
+  the benchmark scene must get fog then (roadmap 1.3 says video + grid + fog).
+- Main: `calibration-store.ts`, `DisplayManager` (`calibrationDisplay()`, `previewCalibration()`,
+  `calibrationChanged()`, `OutputInfo.geometry/overlay/calibrationName/refreshHz`), IPC `calibration:*` (validated
+  with zod in `main/index.ts`).
+- DM: `GridPanel.tsx` (+ `NumberField`), `CalibrationPanel.tsx`, `CalibrationWizard.tsx` (replaces the map viewport
+  while open), `MapSize` in `ScenePanel.tsx`. `dm-window.spec.ts` still lists every control on a fresh start (no scene,
+  no display → the new panels add no controls there).
+
+**Known limitations:** the grid origin can't be moved from the UI yet (maps are aligned to the grid by
+"Squares wide" instead); with a projector mounted upside down the wizard's miniature is upside down relative to the
+table (the numbered corners on the table tell which handle is which); the warp is a single homography (fine for a
+flat table; lens distortion isn't corrected); imports are still forgotten on quit (1.6); GIF memory as before.
+Calibration accuracy on a real projector is **unverified until the DM's physical check** (only simulated here).
 The stray remote branch `debug-dpi-probe` (temporary CI probe) could not be deleted from this session's proxy.
 
 **Things to know (unchanged):** DM tests only the CI artifact `TabletopEngine-Windows` (unsigned portable exe).
 Electron as root needs `--no-sandbox` (e2e adds it). TS pinned ~6.0; zod v4. `PROTOCOL_VERSION` bump both sides.
-Prettier ignores `*.md`/`docs/`. CI has no GPU — no fps acceptance from CI.
+Prettier ignores `*.md`/`docs/`. CI has no GPU — no fps acceptance from CI; its software frame clock can be as slow
+as ~5 Hz, so frame-rate e2e tests use very low caps.

@@ -43,7 +43,7 @@ Before Milestone 3 is designed in detail, answer with real hardware:
 
 ## Milestone 1 — Functional tabletop foundation
 
-- [ ] **1.1 Core scene model** ✅ — `packages/core`: versioned zod schemas
+- [x] **1.1 Core scene model** ✅ — `packages/core`: versioned zod schemas
   (campaign, scene, map, grid, fog, layers), command pattern with undo/redo,
   table coordinates in millimetres. No DOM imports.
   *Accept:* unit tests for every command incl. undo/redo round-trips.

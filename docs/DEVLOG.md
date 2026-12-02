@@ -89,32 +89,47 @@ Branch: `main`
 - [x] Commands for every editable part of the model (18 types incl. `batch`)
 - [x] Unit tests for every command incl. undo/redo round-trips (a coverage test fails if a command type has none)
 - [x] Local: lint ✓, typecheck ✓, Vitest 71/71 ✓
-- [ ] Final push without `[skip ci]`; CI green
-- [ ] Tick 1.1 in the roadmap (only after CI green)
+- [x] Push without `[skip ci]`; CI green (run 46816126278: Linux app ✓, vision ✓, Windows e2e + build ✓)
+- [x] Tick 1.1 in the roadmap (after CI green); handoff updated; final push without `[skip ci]`
 
 ---
 
 ## Handoff (for the next session)
 
-**State:** Step 0.2 written and pushed to `main`, **awaiting DM approval** — do NOT tick 0.2 in
-`docs/ROADMAP.md` until the DM says the doc is approved. `step-0.1-scaffold` is merged; all work is on `main`
-now (no feature branches).
+**State:** Step 0.2 **approved** by the DM and ticked. Step **1.1 done** (core scene model), CI green.
+All work is on `main` (no feature branches). Next is **1.2 Engine + two windows** — or 0.3 (spike tool,
+delivered inside the Windows app) if the DM asks for it first. Do only the step the DM asks for.
 
-**Deliverables:** `docs/ARCHITECTURE.md` (§1 feasibility, §2 stack, §3 architecture, §4 repo, §5 milestones +
-acceptance + proposed roadmap additions, §6 risks, §7 testing, §8 hardware/CAD costs, §9 OSS survey, §10 open
-questions), ADRs 0001–0012 in `docs/adr/` (all status *Proposed* → flip to *Accepted* on approval),
-`docs/testing/hardware-spike.md` (DM weekend test guide, no software needed).
+**DM's hardware (new, see ARCHITECTURE §8.0 and CLAUDE.md):** ~$100 budget projector pointing down from a
+tripod/arm, existing webcam and table, printed markers. Never plan anything needing extra hardware.
+Performance targets are met on the **Aurora R8 (RTX 2060 6 GB, 16 GB)**; the main PC (RX 7800 XT) is only for
+testing. RTX 2060 has no AV1 decode → AV1 import warning is part of roadmap 1.3. Output warp + rear-projection
+mirror is now part of 1.4; benchmark scene part of 1.3; 3.6 split into 3.6a/3.6b; 3.4 waits for the spike.
 
-**Next:**
-1. When the DM approves: set ADR statuses to Accepted, tick 0.2, apply any approved roadmap additions from
-   ARCHITECTURE §5, record answers to §10 open questions.
-2. Then step 0.3 (spike tool, delivered inside the Windows app — the DM never runs Python) or 1.1, as the DM asks.
+**Core model (`packages/core`) — what 1.2 builds on:**
+- State = `CampaignState { campaign, scenes: Record<id, Scene> }`; everything in table-mm. Schemas are
+  `strictObject` (unknown fields rejected) with `schemaVersion: 1`; load files via `parseSceneDocument` /
+  `parseCampaignDocument` (runs `SCENE_MIGRATIONS` / `CAMPAIGN_MIGRATIONS`, refuses newer versions).
+- Commands are plain serialisable objects (`CommandSchema`, zod-validated — safe to receive over IPC).
+  `applyCommand(state, cmd)` never mutates; returns `{ state, inverse }`. `History` does execute/undo/redo
+  (limit 500). `batch` = one undo step, all-or-nothing.
+- Commands: `campaign.update`, `scene.create|delete|update|move|setActive`, `grid.update`, `layer.update`,
+  `map.add|remove|update|move`, `fog.setEnabled|addOperation|removeOperation|reset|replace`, `batch`.
+  Adding a command: add its schema in `commands/schema.ts`, a case in `commands/apply.ts`, and a round-trip
+  test using `cmd({...})` in `commands.test.ts` — the coverage test fails otherwise.
+- Fog is a vector operation list (reveal/hide rect/circle/polygon/brush-stroke) over an initial
+  hidden/revealed state. Step 1.5 rasterises it; a later schema version may add a raster snapshot to
+  compact long lists (needs a migration).
+- `Scene.notes` is DM-only — 1.2's `publish()` must strip it (along with hidden tokens etc. later).
+- Not in 1.1 by design: tokens, walls, lights (Milestone 2), calibration profiles (1.4), live poses (M3).
+- `packages/core` has no DOM/Node lib types (`types: []`): no `structuredClone`/`crypto` there; ids are
+  supplied by the caller. Tests use `clone()` from `src/test-fixtures.ts`.
 
 **Things to know:**
 - Target OS is Windows. The DM tests only the CI artifact `TabletopEngine-Windows`
   (portable `.exe`, unsigned — SmartScreen shows "Windows protected your PC" → More info → Run anyway).
 - Electron 45 fetches its binary lazily on first launch; nothing to approve in pnpm.
-- TypeScript pinned to ~6.0 until typescript-eslint supports TS 7.
+- TypeScript pinned to ~6.0 until typescript-eslint supports TS 7. zod is v4 (`zod@^4.6`).
 - Running Electron as root (cloud containers) needs `--no-sandbox`; the e2e test
   adds it on Linux, and `electron-vite dev --noSandbox` works for dev.
 - `packages/protocol` and `services/vision` each test that their `PROTOCOL_VERSION`

@@ -65,13 +65,15 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   video at ≥ 58 fps median in the benchmark scene on the Aurora R8 (🔧, logged, not guessed).
   — *Ticked 2026-12-02 after green CI (run 46828997401). 🔧 Pending: the DM's benchmark files from the
   Aurora R8 and main PC (`docs/testing/M1.3-physical.md`); the fps target is unverified until then.*
-- [ ] **1.4 Grid + physical calibration** ✅🔧 — square, hex, gridless; colour,
+- [x] **1.4 Grid + physical calibration** ✅🔧 — square, hex, gridless; colour,
   opacity, size; calibrate px-per-inch on the real surface (drag a square to
   match a ruler, then fine-tune). **Output warp:** 4-corner perspective
   correction of the player output (the budget projector on a tripod won't be
   perfectly square to the table; its own digital keystone stays off), plus
   rotate and **rear-projection mirror** options.
   *Accept:* automated math tests; 🔧 DM measures 12 squares = 12 in ± 1 mm.
+  — *Ticked 2026-12-02 after green CI (run 46852361893). 🔧 Pending: the DM's ruler check on the TV and the
+  projector (`docs/testing/M1.4-physical.md`); calibration accuracy is unverified until then.*
 - [ ] **1.5 Manual fog of war** ✅ — brush/eraser (adjustable), rect/circle/polygon
   reveal, re-fog, hide/reveal all, undo/redo, DM sees fog semi-transparent,
   player sees it opaque.

@@ -194,7 +194,10 @@ Branch: `main`
 - [x] E2E `calibration.spec.ts` (grid types measured in player pixels; wizard → profile → auto-load on relaunch; warp,
       mirror, cancel; map sizing); `docs/testing/M1.4-physical.md`
 - [x] Pushed parts with `[skip ci]` (`21d43e6`, `3e922aa`)
-- [ ] Final push without `[skip ci]`; CI green; tick 1.4
+- [x] Final push without `[skip ci]`; CI green (run 46852361893: Linux ✓, vision ✓, Windows e2e + build ✓. The run
+      before, 46851769584, failed one Windows check: the runner's screen fits fewer than 13 grid lines at 100 px, so the
+      12-square measurement now uses as many squares as fit)
+- [x] Tick 1.4 in the roadmap (🔧 ruler check by the DM pending)
 
 ---
 

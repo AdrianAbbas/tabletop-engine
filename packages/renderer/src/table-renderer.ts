@@ -1,11 +1,35 @@
 // The app's CSP forbids eval; this makes Pixi use precompiled shader/uniform code.
 import 'pixi.js/unsafe-eval';
-import { Application, Container, Graphics, Sprite, Texture, VideoSource } from 'pixi.js';
+import {
+  Application,
+  Container,
+  Graphics,
+  Mesh,
+  MeshGeometry,
+  RenderTexture,
+  Sprite,
+  Text,
+  Texture,
+  VideoSource,
+} from 'pixi.js';
 import { GifSource, GifSprite } from 'pixi.js/gif';
-import type { Grid, Layers, LayerId, PublishedMap } from '@tabletop/core';
+import {
+  gridSegments,
+  quadToQuad,
+  rectQuad,
+  squareGridSegments,
+  warpMeshVertices,
+  type Grid,
+  type Layers,
+  type LayerId,
+  type PublishedMap,
+  type Quad,
+  type Vec2,
+} from '@tabletop/core';
+import type { CalibrationOverlay } from './calibration-overlay';
 import { FramePacer } from './frame-pacer';
 import { mapFileKind } from './media';
-import { DEFAULT_VIEW, screenToWorld, type View } from './view';
+import { DEFAULT_VIEW, screenToWorld, worldToScreen, type View } from './view';
 import { SeamlessLoop, type LoopStats, type LoopVideo } from './video-loop';
 
 /**
@@ -25,11 +49,6 @@ export interface TableRendererOptions {
   container: HTMLElement;
   /** URL of a map asset (e.g. `tabletop-asset://session/<name>`). */
   assetUrl(asset: string): string;
-  /**
-   * Draw the scene's grid. Grid display and settings are roadmap step 1.4;
-   * in 1.3 only the benchmark scene draws it.
-   */
-  showGrid?: boolean;
   /** Called when a map's asset can't be loaded or played. */
   onMapError?(mapId: string, message: string): void;
   /**
@@ -268,22 +287,45 @@ function waitForFirstFrame(v: HTMLVideoElement): Promise<void> {
   });
 }
 
+/** Output warp mesh density: 64 × 36 cells stay within 0.1 px of the exact warp (calibration tests). */
+const WARP_COLS = 64;
+const WARP_ROWS = 36;
+
+const OVERLAY_COLOR = 0xffffff;
+const OVERLAY_ACCENT = 0xffc533;
+
 /**
- * The table renderer (ARCHITECTURE §3.3 layers 1–3 + grid), shared by the DM
- * preview and the player output. Draws a `RenderScene` through a `View`.
+ * The table renderer (ARCHITECTURE §3.3 layers 1–3 + grid + output warp),
+ * shared by the DM preview and the player output. Draws a `RenderScene`
+ * through a `View`; the player output adds its calibration: warp + mirror.
+ *
+ * Stage: `#output` (mirror) → either `#flat` directly, or (warp on) a mesh
+ * textured with `#flat` rendered offscreen. `#flat` holds the scene
+ * background, the world (table-mm: layers + grid) and the calibration
+ * overlay (output pixels).
  */
 export class TableRenderer {
   readonly app: Application;
   readonly #opts: TableRendererOptions;
+  readonly #output = new Container({ label: 'output' });
+  readonly #flat = new Container({ label: 'flat' });
+  readonly #background = new Graphics();
   readonly #world = new Container();
   readonly #layers: Record<LayerId, Container>;
   readonly #grid = new Graphics();
+  readonly #overlay = new Container({ label: 'calibration-overlay' });
   readonly #nodes = new Map<string, MapNode>();
   #scene: RenderScene | null = null;
   #view: View = DEFAULT_VIEW;
   #size = { width: 0, height: 0 };
+  #resolution: number;
   #loadedCount = 0;
-  #showGrid: boolean;
+  #mirror = false;
+  /** Warp corners as fractions of the output (null = no warp). */
+  #warp: Quad | null = null;
+  #warpTarget: RenderTexture | null = null;
+  #warpMesh: Mesh<MeshGeometry> | null = null;
+  #overlaySpec: CalibrationOverlay | null = null;
   readonly #pacer: FramePacer;
   #raf = 0;
   #destroyed = false;
@@ -291,7 +333,7 @@ export class TableRenderer {
   private constructor(app: Application, opts: TableRendererOptions) {
     this.app = app;
     this.#opts = opts;
-    this.#showGrid = opts.showGrid ?? false;
+    this.#resolution = opts.resolution;
     this.#layers = {
       background: new Container({ label: 'background' }),
       map: new Container({ label: 'map' }),
@@ -299,7 +341,9 @@ export class TableRenderer {
     };
     for (const id of LAYER_ORDER) this.#world.addChild(this.#layers[id]);
     this.#world.addChild(this.#grid);
-    app.stage.addChild(this.#world);
+    this.#flat.addChild(this.#background, this.#world, this.#overlay);
+    this.#output.addChild(this.#flat);
+    app.stage.addChild(this.#output);
     this.#size = { width: opts.width, height: opts.height };
     this.#pacer = new FramePacer(opts.maxFps);
     this.#applyView();
@@ -308,6 +352,9 @@ export class TableRenderer {
     const frame = (now: number) => {
       if (this.#destroyed) return;
       if (this.#pacer.shouldRender(now)) {
+        if (this.#warpTarget) {
+          app.renderer.render({ container: this.#flat, target: this.#warpTarget, clear: true });
+        }
         app.render();
         this.#opts.onFrame?.(this.#pacer.renders);
       }
@@ -324,6 +371,7 @@ export class TableRenderer {
       resolution: opts.resolution,
       autoDensity: true,
       antialias: true,
+      // Outside the (warped) output stays black: no light spills onto the table.
       background: '#000000',
       preference: 'webgl',
       powerPreference: 'high-performance',
@@ -397,12 +445,6 @@ export class TableRenderer {
     this.#pacer.invalidate();
   }
 
-  /** Draw the grid (step 1.3: benchmark only; grid settings arrive in 1.4). */
-  setShowGrid(on: boolean): void {
-    this.#showGrid = on;
-    this.#drawGrid();
-  }
-
   /** GPU name as WebGL reports it (e.g. "ANGLE (NVIDIA GeForce RTX 2060 …)"), if available. */
   gpuDescription(): string | null {
     const gl = (this.app.renderer as unknown as { gl?: WebGLRenderingContext }).gl;
@@ -415,10 +457,12 @@ export class TableRenderer {
 
   resize(width: number, height: number, resolution: number): void {
     this.#size = { width, height };
+    this.#resolution = resolution;
     this.app.renderer.resize(Math.max(1, width), Math.max(1, height), resolution);
     // autoDensity sets a CSS size in px; keep the canvas filling its container.
     this.app.canvas.style.width = '100%';
     this.app.canvas.style.height = '100%';
+    this.#applyOutput();
     this.#applyView();
   }
 
@@ -427,9 +471,29 @@ export class TableRenderer {
     this.#applyView();
   }
 
+  /**
+   * Output calibration (player output only): `mirror` flips left-right (rear
+   * projection); `warpCorners` (fractions of the output: top-left, top-right,
+   * bottom-right, bottom-left) maps the output rectangle onto that shape.
+   * `null` corners = no warp (no offscreen pass).
+   */
+  setOutputCalibration(mirror: boolean, warpCorners: Quad | null): void {
+    this.#mirror = mirror;
+    this.#warp = warpCorners;
+    this.#applyOutput();
+  }
+
+  /** Calibration pattern shown instead of the scene (null = back to the scene). */
+  setOverlay(overlay: CalibrationOverlay | null): void {
+    this.#overlaySpec = overlay;
+    this.#world.visible = overlay === null;
+    this.#drawOverlay();
+    this.#drawBackground();
+  }
+
   setScene(scene: RenderScene | null): void {
     this.#scene = scene;
-    this.app.renderer.background.color = scene?.backgroundColor ?? '#000000';
+    this.#drawBackground();
     const wanted = new Set(scene?.maps.map((m) => m.id) ?? []);
     for (const [id, node] of this.#nodes) {
       const m = scene?.maps.find((x) => x.id === id);
@@ -470,6 +534,76 @@ export class TableRenderer {
     this.#updateAnimating();
   }
 
+  #drawBackground(): void {
+    const { width, height } = this.#size;
+    const color = this.#overlaySpec ? '#000000' : (this.#scene?.backgroundColor ?? '#000000');
+    this.#background.clear().rect(0, 0, Math.max(1, width), Math.max(1, height)).fill(color);
+    this.#pacer.invalidate();
+  }
+
+  /** Mirror and warp: the last steps before the screen. */
+  #applyOutput(): void {
+    const { width, height } = this.#size;
+    this.#output.scale.x = this.#mirror ? -1 : 1;
+    this.#output.x = this.#mirror ? width : 0;
+    if (this.#warp) {
+      const w = Math.max(1, width);
+      const h = Math.max(1, height);
+      if (!this.#warpTarget) {
+        this.#warpTarget = RenderTexture.create({
+          width: w,
+          height: h,
+          resolution: this.#resolution,
+          antialias: false,
+        });
+        const uvs = new Float32Array((WARP_COLS + 1) * (WARP_ROWS + 1) * 2);
+        let k = 0;
+        for (let j = 0; j <= WARP_ROWS; j++) {
+          for (let i = 0; i <= WARP_COLS; i++) {
+            uvs[k++] = i / WARP_COLS;
+            uvs[k++] = j / WARP_ROWS;
+          }
+        }
+        const indices = new Uint32Array(WARP_COLS * WARP_ROWS * 6);
+        k = 0;
+        for (let j = 0; j < WARP_ROWS; j++) {
+          for (let i = 0; i < WARP_COLS; i++) {
+            const a = j * (WARP_COLS + 1) + i;
+            const b = a + 1;
+            const c = a + WARP_COLS + 1;
+            const d = c + 1;
+            // Split along the top-right → bottom-left diagonal (as warpMeshError assumes).
+            indices.set([a, b, c, b, d, c], k);
+            k += 6;
+          }
+        }
+        const geometry = new MeshGeometry({
+          positions: new Float32Array(uvs.length),
+          uvs,
+          indices,
+        });
+        this.#warpMesh = new Mesh({ geometry, texture: this.#warpTarget });
+      } else {
+        this.#warpTarget.resize(w, h, this.#resolution);
+      }
+      const corners = this.#warp.map((c) => ({ x: c.x * w, y: c.y * h })) as Quad;
+      const m = quadToQuad(rectQuad(w, h), corners);
+      this.#warpMesh!.geometry.positions = warpMeshVertices(m, w, h, WARP_COLS, WARP_ROWS);
+      if (this.#flat.parent === this.#output) this.#output.removeChild(this.#flat);
+      if (this.#warpMesh!.parent !== this.#output) this.#output.addChild(this.#warpMesh!);
+    } else {
+      if (this.#warpMesh) {
+        this.#output.removeChild(this.#warpMesh);
+        this.#warpMesh.destroy();
+        this.#warpMesh = null;
+      }
+      this.#warpTarget?.destroy(true);
+      this.#warpTarget = null;
+      if (this.#flat.parent !== this.#output) this.#output.addChild(this.#flat);
+    }
+    this.#pacer.invalidate();
+  }
+
   #applyView(): void {
     const v = this.#view;
     const w = this.#world;
@@ -477,16 +611,13 @@ export class TableRenderer {
     w.position.set(this.#size.width / 2, this.#size.height / 2);
     w.rotation = (v.rotationDeg * Math.PI) / 180;
     w.scale.set(v.pxPerMm);
+    this.#drawBackground();
     this.#drawGrid();
+    this.#drawOverlay();
   }
 
-  /** Square grid over the visible area (grid settings and other grid types: step 1.4). */
-  #drawGrid(): void {
-    const g = this.#grid;
-    this.#pacer.invalidate();
-    g.clear();
-    const grid = this.#scene?.grid;
-    if (!this.#showGrid || !grid || grid.type !== 'square') return;
+  /** The visible part of the table, as an axis-aligned rectangle in table-mm. */
+  #visibleRect() {
     const { width, height } = this.#size;
     const corners = [
       { x: 0, y: 0 },
@@ -496,17 +627,156 @@ export class TableRenderer {
     ].map((p) => screenToWorld(this.#view, { width, height }, p));
     const xs = corners.map((c) => c.x);
     const ys = corners.map((c) => c.y);
-    const s = grid.sizeMm;
-    const ox = grid.originMm.x;
-    const oy = grid.originMm.y;
-    const x0 = Math.floor((Math.min(...xs) - ox) / s) * s + ox;
-    const x1 = Math.ceil((Math.max(...xs) - ox) / s) * s + ox;
-    const y0 = Math.floor((Math.min(...ys) - oy) / s) * s + oy;
-    const y1 = Math.ceil((Math.max(...ys) - oy) / s) * s + oy;
-    if ((x1 - x0) / s > 2000 || (y1 - y0) / s > 2000) return; // zoomed far out
-    for (let x = x0; x <= x1 + 1e-9; x += s) g.moveTo(x, y0).lineTo(x, y1);
-    for (let y = y0; y <= y1 + 1e-9; y += s) g.moveTo(x0, y).lineTo(x1, y);
-    g.stroke({ width: grid.lineWidthMm, color: grid.color, alpha: grid.opacity });
+    return {
+      minX: Math.min(...xs),
+      minY: Math.min(...ys),
+      maxX: Math.max(...xs),
+      maxY: Math.max(...ys),
+    };
+  }
+
+  /** One device pixel, in table-mm. */
+  #devicePxMm(): number {
+    return 1 / (this.#view.pxPerMm * this.#resolution);
+  }
+
+  /** The scene's grid (square, hex or none) over the visible area. */
+  #drawGrid(): void {
+    const g = this.#grid;
+    this.#pacer.invalidate();
+    g.clear();
+    const grid = this.#scene?.grid;
+    if (!grid || grid.type === 'gridless' || grid.opacity <= 0) return;
+    const segs = gridSegments(grid, this.#visibleRect());
+    if (!segs || segs.length === 0) return; // gridless, or zoomed out too far to see
+    for (const s of segs) g.moveTo(s.a.x, s.a.y).lineTo(s.b.x, s.b.y);
+    // Never thinner than one device pixel, so it stays visible on any screen.
+    g.stroke({
+      width: Math.max(grid.lineWidthMm, this.#devicePxMm()),
+      color: grid.color,
+      alpha: grid.opacity,
+    });
+  }
+
+  /** Calibration patterns, drawn in output pixels (CSS px) from table-mm positions. */
+  #drawOverlay(): void {
+    const o = this.#overlay;
+    for (const c of o.removeChildren()) c.destroy();
+    this.#pacer.invalidate();
+    const spec = this.#overlaySpec;
+    if (!spec) return;
+    const { width, height } = this.#size;
+    const screen = { width, height };
+    const toScreen = (p: Vec2) => worldToScreen(this.#view, screen, p);
+    const px = 1 / this.#resolution; // one device pixel in CSS px
+    const g = new Graphics();
+    o.addChild(g);
+    const label = (text: string, x: number, y: number, size = 28, color = OVERLAY_COLOR) => {
+      const t = new Text({
+        text,
+        style: {
+          fill: color,
+          fontSize: size,
+          fontFamily: 'Segoe UI, sans-serif',
+          fontWeight: '600',
+        },
+      });
+      t.anchor.set(0.5);
+      t.position.set(x, y);
+      o.addChild(t);
+      return t;
+    };
+    const fineGrid = (gridMm: number, alpha: number) => {
+      const segs = squareGridSegments(
+        {
+          type: 'square',
+          sizeMm: gridMm,
+          originMm: { x: 0, y: 0 },
+          color: '#ffffff',
+          opacity: 1,
+          lineWidthMm: 1,
+        } satisfies Grid,
+        this.#visibleRect(),
+      );
+      for (const s of segs ?? []) {
+        const a = toScreen(s.a);
+        const b = toScreen(s.b);
+        g.moveTo(a.x, a.y).lineTo(b.x, b.y);
+      }
+      g.stroke({ width: px, color: OVERLAY_COLOR, alpha });
+    };
+    const polygon = (pts: Vec2[]) => g.poly(pts.flatMap((p) => [p.x, p.y]));
+
+    if (spec.kind === 'square') {
+      const h = spec.sizeMm / 2;
+      const c = spec.centerMm;
+      const pts = [
+        { x: c.x - h, y: c.y - h },
+        { x: c.x + h, y: c.y - h },
+        { x: c.x + h, y: c.y + h },
+        { x: c.x - h, y: c.y + h },
+      ].map(toScreen);
+      polygon(pts).fill({ color: OVERLAY_COLOR, alpha: 0.18 });
+      polygon(pts).stroke({ width: Math.max(px, 1), color: OVERLAY_COLOR, alpha: 1 });
+      // Centre cross, to line it up on the ruler.
+      const mid = toScreen(c);
+      g.moveTo(mid.x - 12, mid.y)
+        .lineTo(mid.x + 12, mid.y)
+        .moveTo(mid.x, mid.y - 12)
+        .lineTo(mid.x, mid.y + 12);
+      g.stroke({ width: Math.max(px, 1), color: OVERLAY_ACCENT });
+      const bottom = Math.max(...pts.map((p) => p.y));
+      label(spec.label, mid.x, Math.min(height - 24, bottom + 30), 24);
+    } else if (spec.kind === 'corners') {
+      fineGrid(spec.gridMm, 0.55);
+      // Output border and numbered corners (1 top-left, clockwise).
+      const inset = 3;
+      g.rect(inset, inset, width - 2 * inset, height - 2 * inset).stroke({
+        width: 4,
+        color: OVERLAY_ACCENT,
+      });
+      const r = Math.max(26, Math.min(width, height) * 0.045);
+      const spots = [
+        { x: r + 14, y: r + 14 },
+        { x: width - r - 14, y: r + 14 },
+        { x: width - r - 14, y: height - r - 14 },
+        { x: r + 14, y: height - r - 14 },
+      ];
+      spots.forEach((p, i) => {
+        const selected = spec.selected === i;
+        g.circle(p.x, p.y, r).fill({
+          color: selected ? OVERLAY_ACCENT : 0x000000,
+          alpha: selected ? 1 : 0.75,
+        });
+        g.circle(p.x, p.y, r).stroke({ width: 3, color: OVERLAY_ACCENT });
+        label(String(i + 1), p.x, p.y, r * 1.1, selected ? 0x000000 : OVERLAY_ACCENT);
+      });
+    } else {
+      fineGrid(spec.gridMm, 0.4);
+      // A row of numbered squares centred on the table, like a ruler.
+      const n = spec.squares;
+      const s = spec.gridMm;
+      const x0 = -(n / 2) * s;
+      for (let i = 0; i < n; i++) {
+        const pts = [
+          { x: x0 + i * s, y: -s / 2 },
+          { x: x0 + (i + 1) * s, y: -s / 2 },
+          { x: x0 + (i + 1) * s, y: s / 2 },
+          { x: x0 + i * s, y: s / 2 },
+        ].map(toScreen);
+        polygon(pts).fill({ color: i % 2 === 0 ? OVERLAY_COLOR : OVERLAY_ACCENT, alpha: 0.85 });
+      }
+      for (let i = 0; i <= n; i++) {
+        const a = toScreen({ x: x0 + i * s, y: -s });
+        const b = toScreen({ x: x0 + i * s, y: s });
+        g.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        const t = toScreen({ x: x0 + i * s, y: -s * 1.5 });
+        label(String(i), t.x, t.y, 20);
+      }
+      g.stroke({ width: Math.max(px, 1), color: OVERLAY_COLOR });
+      const below = toScreen({ x: 0, y: s * 1.9 });
+      label(spec.label, below.x, below.y, 24);
+    }
   }
 
   destroy(): void {
@@ -514,6 +784,8 @@ export class TableRenderer {
     cancelAnimationFrame(this.#raf);
     for (const n of this.#nodes.values()) n.destroy();
     this.#nodes.clear();
+    this.#warpMesh?.destroy();
+    this.#warpTarget?.destroy(true);
     this.app.destroy({ removeView: true }, { children: true });
   }
 }

@@ -4,9 +4,9 @@ import { coversDisplay, shownDisplaySize, type PixelSize } from '../shared/outpu
 export type { PixelSize };
 
 /**
- * Size of one grid cell before calibration. CSS defines 96 px per inch; the
- * real size on the table depends on the projector and is calibrated in
- * roadmap step 1.4, so the grid is labelled "uncalibrated".
+ * Grid cell of the setup test pattern: CSS's 96 px per inch. The test pattern
+ * checks the window covers the display, so it deliberately ignores the table
+ * calibration (the map and its grid use it; see the calibration wizard).
  */
 export const UNCALIBRATED_PX_PER_INCH = 96;
 
@@ -36,7 +36,7 @@ export function testPatternText(info: OutputInfo | null, canvas: PixelSize): Pat
     if (info?.mode === 'simulation') lines.push('Simulation window');
     lines.push(canvasText);
   }
-  lines.push('1-inch grid (uncalibrated)');
+  lines.push('Grid: 96 px per inch (ignores the table calibration)');
   return { lines, sizeOk };
 }
 

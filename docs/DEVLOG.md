@@ -177,7 +177,21 @@ Branch: `main`
       only the benchmark runs uncapped (`packages/renderer/src/frame-pacer.ts`)
 - [x] Tests: `frame-pacer.test.ts` (240 Hz clock → ≤ 60 fps on a 59 Hz display, idle = 0 frames, benchmark uncapped),
       display-manager refresh-rate tests, e2e `frame-rate.spec.ts`
-- [ ] Pushed without `[skip ci]`; CI green
+- [x] Pushed without `[skip ci]`; CI green (run 46848436392: Linux ✓, vision ✓, Windows e2e + build ✓. The first run,
+      46847465944, failed: the e2e read a 250 ms-stale frame counter and CI's software frame clock ran at 6–10 Hz, so
+      the test now counts frames exactly and uses 3 Hz / 1 Hz caps)
+
+**Part 2 — step 1.4 grid + physical calibration**
+- [x] Core: grid geometry (square / hex-flat / hex-pointy / gridless; each hex edge drawn once), homography + output
+      calibration chain (scale → rotate → 4-corner warp → mirror), profile schema; tests incl. 12 squares = 12 in
+      through a simulated keystoned projector
+- [x] Renderer: grid from the scene's settings (≥ 1 device px lines), output warp (offscreen pass + 64 × 36 mesh,
+      ≤ 0.1 px from the exact homography), mirror, calibration patterns (square / corners / check)
+- [x] Main: `calibration.json` profiles (`CalibrationStore`), the display's profile loads automatically,
+      table area follows the calibration, wizard preview over IPC (validated)
+- [ ] DM UI: grid settings, calibration panel + wizard, map size in grid squares
+- [ ] E2E tests, `docs/testing/M1.4-physical.md`
+- [ ] Final push without `[skip ci]`; CI green; tick 1.4
 
 ---
 

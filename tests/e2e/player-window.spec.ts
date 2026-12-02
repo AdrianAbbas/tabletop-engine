@@ -37,7 +37,7 @@ test('simulation mode shows the test pattern in a normal window', async () => {
     const canvas = player.getByTestId('player-output');
     await expect(canvas).toHaveAttribute(
       'data-label',
-      /^TEST PATTERN \| Simulation window \| Canvas \d+ × \d+ px \| 1-inch grid \(uncalibrated\)$/,
+      /^TEST PATTERN \| Simulation window \| Canvas \d+ × \d+ px \| Grid: 96 px per inch \(ignores the table calibration\)$/,
     );
     // Nothing but player content: no cursor, no controls, no DM bridge.
     expect(await player.evaluate(() => getComputedStyle(document.body).cursor)).toBe('none');

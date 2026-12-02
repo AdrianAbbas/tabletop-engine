@@ -1,7 +1,7 @@
 import type { PlayerPayload } from '@tabletop/core';
+import { isIdentityWarp } from '@tabletop/core';
 import {
   coverSize,
-  DEFAULT_VIEW,
   fitRect,
   PIXI_VERSION,
   TableRenderer,
@@ -82,13 +82,36 @@ function sceneFromPayload(): RenderScene | null {
   return { backgroundColor: s.backgroundColor, layers: s.layers, maps: s.maps, grid: s.grid };
 }
 
-/** Fullscreen: table-mm at the uncalibrated 96 px/in. Simulation: the whole table area, scaled to fit. */
+/**
+ * Fullscreen: table-mm through the display's calibration (scale + rotation;
+ * the renderer adds warp + mirror). Simulation: the whole table area, scaled
+ * to fit the window, without calibration.
+ */
 function playerView() {
-  const { width, height } = cssSize();
-  if (info?.mode === 'simulation') {
-    return fitRect({ center: { x: 0, y: 0 }, ...info.tableMm }, { width, height }, 0, 0);
+  const { width, height, dpr } = cssSize();
+  if (info?.mode === 'fullscreen') {
+    const g = info.geometry;
+    return { centerMm: { x: 0, y: 0 }, pxPerMm: g.pxPerMm / dpr, rotationDeg: g.rotationDeg };
   }
-  return DEFAULT_VIEW;
+  return fitRect(
+    { center: { x: 0, y: 0 }, ...(info?.tableMm ?? DEFAULT_AREA) },
+    { width, height },
+    0,
+    0,
+  );
+}
+const DEFAULT_AREA = { width: 508, height: 285.75 };
+
+function applyCalibration(r: TableRenderer) {
+  if (info?.mode === 'fullscreen') {
+    // The benchmark goes through the same warp/mirror as the map (realistic cost), without a pattern.
+    const g = info.geometry;
+    r.setOutputCalibration(g.mirror, isIdentityWarp(g) ? null : g.corners);
+    r.setOverlay(benchmark ? null : info.overlay);
+  } else {
+    r.setOutputCalibration(false, null);
+    r.setOverlay(null);
+  }
 }
 
 function showPattern(): boolean {
@@ -106,6 +129,7 @@ function render() {
       renderer.resize(width, height, dpr);
     }
     renderer.setView(playerView());
+    applyCalibration(renderer);
     if (!benchmark) renderer.setScene(sceneFromPayload());
     // In step with the display's refresh rate; only the benchmark runs uncapped.
     renderer.setMaxFps(benchmark ? null : (info?.refreshHz ?? null) || 60);
@@ -118,6 +142,13 @@ function render() {
   output.dataset['measured'] = `${measured.widthPx}x${measured.heightPx}`;
   output.dataset['sizeOk'] = sizeOk === null ? 'unknown' : String(sizeOk);
   output.dataset['revision'] = String(payload?.revision ?? -1);
+  const geometry = info?.mode === 'fullscreen' ? info.geometry : null;
+  output.dataset['pxPerMm'] = geometry ? String(geometry.pxPerMm) : '';
+  output.dataset['calibration'] =
+    info?.mode === 'fullscreen' ? (info.calibrationName ?? 'none') : 'simulation';
+  output.dataset['overlay'] = (info?.mode === 'fullscreen' && info.overlay?.kind) || '';
+  output.dataset['warped'] = String(geometry ? !isIdentityWarp(geometry) : false);
+  output.dataset['mirror'] = String(geometry?.mirror ?? false);
   output.dataset['mode'] = benchmark ? 'benchmark' : patternOn ? 'test-pattern' : 'map';
   updateDataset();
 
@@ -196,7 +227,6 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
   mapErrors.delete('benchmark-video');
   r.setScene(null);
   r.setScene(scene);
-  r.setShowGrid(true);
   render();
   try {
     // Wait for the video to load (up to 30 s).
@@ -244,7 +274,6 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
     };
   } finally {
     benchmark = null;
-    r.setShowGrid(false);
     r.setScene(null);
     mapErrors.delete('benchmark-video');
     render();

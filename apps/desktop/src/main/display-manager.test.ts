@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { defaultOutputGeometry } from '@tabletop/core';
 import type { DisplayPanelState } from '../shared/api';
+import { CalibrationStore, type CalibrationFileIo } from './calibration-store';
 import {
   DisplayManager,
   FIT_CHECK_DELAY_MS,
   nativeSize,
   RECONCILE_DELAY_MS,
   WATCHDOG_INTERVAL_MS,
+  type CalibrationSource,
   type DisplayLike,
   type PlayerDisplaySettings,
   type PlayerWindowEvents,
@@ -125,10 +128,14 @@ function advance(ms: number) {
   now = end;
 }
 
-function make(initial: PlayerDisplaySettings = { selected: null, simulation: false }) {
+function make(
+  initial: PlayerDisplaySettings = { selected: null, simulation: false },
+  calibrations?: CalibrationSource,
+) {
   let timerId = 0;
   const m = new DisplayManager({
     screen,
+    calibrations,
     createWindow: (spec, events) => {
       const w = new FakeWindow(spec, events, 100 + windows.length);
       windows.push(w);
@@ -227,8 +234,11 @@ describe('DisplayManager', () => {
       dipHeight: 1080,
       scaleFactor: 1,
       testPattern: false,
-      tableMm: { width: 508, height: 285.75 },
+      tableMm: { width: expect.closeTo(508, 6), height: expect.closeTo(285.75, 6) },
       refreshHz: 59,
+      geometry: defaultOutputGeometry(1),
+      calibrationName: null,
+      overlay: null,
     });
     expect(saved.at(-1)).toEqual({
       selected: { id: 2, name: 'BenQ Projector', widthPx: 1920, heightPx: 1080 },
@@ -613,10 +623,101 @@ describe('DisplayManager', () => {
 
   it('table area: the chosen display at 96 px per inch, else a 1920 × 1080 screen', () => {
     const m = make();
-    expect(m.tableMm()).toEqual({ width: 508, height: 285.75 });
+    expect(m.tableMm()).toEqual({
+      width: expect.closeTo(508, 6),
+      height: expect.closeTo(285.75, 6),
+    });
     screen.displays = [DM, { ...PROJECTOR, size: { width: 1280, height: 720 } }];
     m.select(2);
     expect(m.tableMm().width).toBeCloseTo(338.667, 3);
     expect(m.tableMm().height).toBeCloseTo(190.5, 6);
+  });
+
+  describe('output calibration (step 1.4)', () => {
+    const memoryIo = (): CalibrationFileIo & { text: string | null } => {
+      const io = {
+        text: null as string | null,
+        read: () => io.text,
+        write: (t: string) => void (io.text = t),
+      };
+      return io;
+    };
+    const projectorDisplay = { name: 'BenQ Projector', widthPx: 1920, heightPx: 1080 };
+    const calibrated = { ...defaultOutputGeometry(), pxPerMm: 2, mirror: true };
+
+    it('without a profile the output is 96 px per inch (times the Windows scale)', () => {
+      const m = make();
+      m.select(2);
+      expect(m.getState().calibration).toMatchObject({ activeId: null, previewing: false });
+      expect(m.getState().calibration.geometry).toEqual(defaultOutputGeometry(1));
+      expect(m.tableMm()).toEqual({
+        width: expect.closeTo(508, 6),
+        height: expect.closeTo(285.75, 6),
+      });
+    });
+
+    it("uses the display's saved profile: player geometry and table area follow it", () => {
+      const store = new CalibrationStore(memoryIo(), () => 'p1');
+      store.save({ name: 'Projector', display: projectorDisplay, geometry: calibrated });
+      const m = make({ selected: null, simulation: false }, store);
+      m.select(2);
+      expect(m.outputInfo()).toMatchObject({
+        mode: 'fullscreen',
+        geometry: calibrated,
+        calibrationName: 'Projector',
+        overlay: null,
+      });
+      // 1920 × 1080 px at 2 px/mm.
+      expect(m.tableMm()).toEqual({ width: 960, height: 540 });
+      expect(m.getState().calibration.activeId).toBe('p1');
+      expect(m.getState().calibration.profiles[0]).toMatchObject({
+        id: 'p1',
+        name: 'Projector',
+        pxPerInch: 50.8,
+        mirror: true,
+        warped: false,
+      });
+    });
+
+    it('a profile made on another display is not used automatically', () => {
+      const store = new CalibrationStore(memoryIo(), () => 'p1');
+      store.save({
+        name: 'TV',
+        display: { name: 'Living-room TV', widthPx: 3840, heightPx: 2160 },
+        geometry: calibrated,
+      });
+      const m = make({ selected: null, simulation: false }, store);
+      m.select(2);
+      expect(m.getState().calibration.activeId).toBeNull();
+      expect(m.getState().calibration.profiles).toHaveLength(1);
+    });
+
+    it('the wizard preview is shown on the fullscreen output only, and ends when it closes', () => {
+      const m = make();
+      expect(() => m.previewCalibration({ geometry: calibrated, overlay: null })).toThrow(
+        /table display/,
+      );
+      m.select(2);
+      const overlay = { kind: 'corners' as const, gridMm: 25.4, selected: 0 };
+      m.previewCalibration({ geometry: calibrated, overlay });
+      const w = open()[0]!;
+      expect(w.sent.at(-1)).toEqual([
+        'player:outputInfo',
+        expect.objectContaining({ geometry: calibrated, overlay, calibrationName: 'calibrating' }),
+      ]);
+      expect(m.getState().calibration.previewing).toBe(true);
+      // Unplugging the display ends the preview.
+      screen.displays = [DM];
+      screen.emit('display-removed');
+      expect(m.getState().calibration.previewing).toBe(false);
+    });
+
+    it('stopping the preview goes back to the saved calibration', () => {
+      const m = make();
+      m.select(2);
+      m.previewCalibration({ geometry: calibrated, overlay: null });
+      m.previewCalibration(null);
+      expect(m.outputInfo()).toMatchObject({ geometry: defaultOutputGeometry(1), overlay: null });
+    });
   });
 });

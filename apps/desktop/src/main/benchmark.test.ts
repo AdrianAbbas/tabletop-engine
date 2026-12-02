@@ -1,3 +1,4 @@
+import { defaultOutputGeometry } from '@tabletop/core';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,6 +45,9 @@ const fs = {
   testPattern: false,
   tableMm: { width: 508, height: 285.75 },
   refreshHz: 60,
+  geometry: defaultOutputGeometry(),
+  calibrationName: null,
+  overlay: null,
 };
 
 describe('benchmark report', () => {

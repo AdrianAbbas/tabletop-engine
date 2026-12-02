@@ -2,7 +2,8 @@
  * Types shared by the main process, the preloads and the renderers.
  * Type-only on purpose: preloads run sandboxed and must not share code chunks.
  */
-import type { CampaignState, PlayerPayload } from '@tabletop/core';
+import type { CampaignState, OutputGeometry, PlayerPayload } from '@tabletop/core';
+import type { CalibrationOverlay } from '@tabletop/renderer';
 
 /** What the DM window sees of the engine. */
 export interface EngineSnapshot {
@@ -60,10 +61,42 @@ export interface DisplayPanelState {
   output: OutputCheck | null;
   /** The player shows the setup test pattern instead of the map (DM toggle; not remembered). */
   testPattern: boolean;
-  /** Size of the table area the player output covers, in mm (uncalibrated until step 1.4). */
+  /** Size of the table area the player output covers, in mm (through the display's calibration). */
   tableMm: TableArea;
   /** Refresh rate of the display the DM window is on: the DM preview's frame cap. */
   dmRefreshHz: number;
+  calibration: CalibrationPanelState;
+}
+
+/** A saved output calibration profile, as listed in the DM window. */
+export interface CalibrationSummary {
+  id: string;
+  name: string;
+  /** The display it was made on. */
+  displayName: string | null;
+  widthPx: number | null;
+  heightPx: number | null;
+  /** Device pixels per inch on the table. */
+  pxPerInch: number;
+  warped: boolean;
+  mirror: boolean;
+  rotationDeg: number;
+}
+
+export interface CalibrationPanelState {
+  profiles: CalibrationSummary[];
+  /** The profile in use on the chosen player display; null = not calibrated (96 px per inch). */
+  activeId: string | null;
+  /** What the fullscreen player output uses now (profile or default); null without a fullscreen display. */
+  geometry: OutputGeometry | null;
+  /** The calibration wizard is showing its patterns on the player output. */
+  previewing: boolean;
+}
+
+/** While the wizard runs: the draft calibration and the pattern to show. */
+export interface CalibrationPreview {
+  geometry: OutputGeometry;
+  overlay: CalibrationOverlay | null;
 }
 
 /**
@@ -93,6 +126,12 @@ export type OutputInfo =
       tableMm: TableArea;
       /** The display's refresh rate: the player output never draws faster than this. */
       refreshHz: number;
+      /** Table-mm → display pixels: the active calibration (or the wizard's draft, or 96 px/in). */
+      geometry: OutputGeometry;
+      /** Name of the calibration profile in use; null = not calibrated. */
+      calibrationName: string | null;
+      /** Calibration wizard pattern shown instead of the map. */
+      overlay: CalibrationOverlay | null;
     }
   | { mode: 'simulation'; testPattern: boolean; tableMm: TableArea; refreshHz: number };
 
@@ -196,6 +235,15 @@ export interface DmApi {
     run(): Promise<BenchmarkOutcome>;
     showFile(file: string): Promise<void>;
   };
+  calibration: {
+    /** Shows the wizard's draft + pattern on the player output (null = stop). */
+    preview(preview: CalibrationPreview | null): Promise<DisplayPanelState>;
+    /** Saves the draft as a named profile for the chosen display and uses it. */
+    save(name: string, geometry: OutputGeometry): Promise<DisplayPanelState>;
+    /** Use a saved profile (or none) on the chosen display. */
+    select(profileId: string | null): Promise<DisplayPanelState>;
+    delete(profileId: string): Promise<DisplayPanelState>;
+  };
 }
 
 /** `window.tabletopPlayer` in the player window: receive-only. */
@@ -223,7 +271,11 @@ export type DmInvokeChannel =
   | 'maps:importFile'
   | 'maps:importSample'
   | 'benchmark:run'
-  | 'benchmark:showFile';
+  | 'benchmark:showFile'
+  | 'calibration:preview'
+  | 'calibration:save'
+  | 'calibration:select'
+  | 'calibration:delete';
 export type DmEventChannel = 'engine:snapshot' | 'displays:state';
 export type PlayerInvokeChannel = 'player:hello';
 /** Player → main, fire-and-forget. Carries only the canvas size. */

@@ -1,4 +1,15 @@
+import {
+  defaultOutputGeometry,
+  isIdentityWarp,
+  tableAreaMm,
+  type CalibrationDisplay,
+  type OutputCalibration,
+  type OutputGeometry,
+} from '@tabletop/core';
 import type {
+  CalibrationPanelState,
+  CalibrationPreview,
+  CalibrationSummary,
   DisplayOption,
   DisplayPanelState,
   MeasuredOutput,
@@ -107,6 +118,29 @@ export interface DisplayManagerDeps {
   allowDmDisplay?: boolean;
   /** Test hook (e2e only): pretend every display refreshes at this rate. */
   refreshHzOverride?: number;
+  /** Saved output calibration profiles (roadmap 1.4); none if omitted. */
+  calibrations?: CalibrationSource;
+}
+
+/** Where calibration profiles come from (`CalibrationStore` in the app). */
+export interface CalibrationSource {
+  list(): OutputCalibration[];
+  /** The profile to use on this display, if any. */
+  forDisplay(display: CalibrationDisplay): OutputCalibration | null;
+}
+
+export function summarizeCalibration(p: OutputCalibration): CalibrationSummary {
+  return {
+    id: p.id,
+    name: p.name,
+    displayName: p.display?.name ?? null,
+    widthPx: p.display?.widthPx ?? null,
+    heightPx: p.display?.heightPx ?? null,
+    pxPerInch: p.geometry.pxPerMm * 25.4,
+    warped: !isIdentityWarp(p.geometry),
+    mirror: p.geometry.mirror,
+    rotationDeg: p.geometry.rotationDeg,
+  };
 }
 
 /** Wait for the OS to settle display changes before reopening the window. */
@@ -115,7 +149,7 @@ export const RECONCILE_DELAY_MS = 500;
 export const WATCHDOG_INTERVAL_MS = 1000;
 /** Wait for the player's size to settle (fullscreen transitions resize in steps) before refitting. */
 export const FIT_CHECK_DELAY_MS = 300;
-/** Uncalibrated scale until step 1.4: CSS's 96 px per inch. */
+/** Uncalibrated scale: CSS's 96 px per inch. */
 const MM_PER_CSS_PX = 25.4 / 96;
 /** Table area assumed when no player display is chosen (a 1920 × 1080 screen at 100 %). */
 export const DEFAULT_TABLE_MM: TableArea = {
@@ -165,6 +199,8 @@ export class DisplayManager {
   #watchdog: unknown = null;
   #fitTimer: unknown = null;
   #testPattern = false;
+  /** The calibration wizard's draft and pattern, shown on the fullscreen output. */
+  #preview: CalibrationPreview | null = null;
   readonly #onScreenChange = () => this.#scheduleReconcile();
   readonly #onDisplayRemoved = () => {
     // Close first, ask questions later: never give the OS a chance to park
@@ -208,7 +244,64 @@ export class DisplayManager {
       testPattern: this.#testPattern,
       tableMm: this.tableMm(),
       dmRefreshHz: this.#refreshHz(this.#dmDisplay()),
+      calibration: this.#calibrationState(),
     };
+  }
+
+  #calibrationState(): CalibrationPanelState {
+    const active = this.#activeCalibration();
+    const d = this.#fullscreenDisplay();
+    return {
+      profiles: (this.#deps.calibrations?.list() ?? []).map(summarizeCalibration),
+      activeId: active?.id ?? null,
+      geometry: d ? (active?.geometry ?? defaultOutputGeometry(d.scaleFactor)) : null,
+      previewing: this.#preview !== null,
+    };
+  }
+
+  /** The chosen player display, if it is connected. */
+  #selectedDisplay(): DisplayLike | null {
+    const saved = this.#settings.selected;
+    if (!saved) return null;
+    return this.#deps.screen.getAllDisplays().find((x) => x.id === saved.id) ?? null;
+  }
+
+  /** The display the fullscreen player window is on, if it is open. */
+  #fullscreenDisplay(): DisplayLike | null {
+    return this.#current?.mode === 'fullscreen' ? this.#currentDisplay() : null;
+  }
+
+  /** The chosen display as calibration profiles identify it (name + resolution). */
+  calibrationDisplay(): CalibrationDisplay | null {
+    const d = this.#selectedDisplay();
+    if (!d) return null;
+    const option = this.listDisplays().find((o) => o.id === d.id);
+    return { name: option?.name ?? d.label, ...nativeSize(d) };
+  }
+
+  /** The calibration profile in use on the chosen display. */
+  #activeCalibration(): OutputCalibration | null {
+    const d = this.calibrationDisplay();
+    return d ? (this.#deps.calibrations?.forDisplay(d) ?? null) : null;
+  }
+
+  /** Shows the wizard's draft and pattern on the fullscreen player output (null = stop). */
+  previewCalibration(preview: CalibrationPreview | null): DisplayPanelState {
+    if (preview && !this.#fullscreenDisplay()) {
+      throw new Error(
+        'Choose the table display first: calibration needs the fullscreen player output.',
+      );
+    }
+    this.#preview = preview;
+    this.calibrationChanged();
+    return this.getState();
+  }
+
+  /** Call after profiles were saved, chosen or deleted: the player output and table area follow. */
+  calibrationChanged(): void {
+    const info = this.outputInfo();
+    if (info) this.sendToPlayer('player:outputInfo', info);
+    this.#deps.onChange(this.getState());
   }
 
   /** A display's refresh rate (60 if the OS doesn't say): the frame cap for windows on it. */
@@ -218,12 +311,12 @@ export class DisplayManager {
     return sanitizeRefreshHz(d?.displayFrequency);
   }
 
-  /** The table area the player output covers (uncalibrated; see `TableArea`). */
+  /** The table area the chosen display covers, through its calibration (see `TableArea`). */
   tableMm(): TableArea {
-    const saved = this.#settings.selected;
-    const d = saved ? this.#deps.screen.getAllDisplays().find((x) => x.id === saved.id) : undefined;
+    const d = this.#selectedDisplay();
     if (!d) return { ...DEFAULT_TABLE_MM };
-    return { width: d.size.width * MM_PER_CSS_PX, height: d.size.height * MM_PER_CSS_PX };
+    const geometry = this.#activeCalibration()?.geometry ?? defaultOutputGeometry(d.scaleFactor);
+    return tableAreaMm(geometry, nativeSize(d));
   }
 
   /** Show the setup test pattern on the player output instead of the map. */
@@ -407,6 +500,27 @@ export class DisplayManager {
       testPattern: this.#testPattern,
       tableMm: this.tableMm(),
       refreshHz: this.#refreshHz(d),
+      ...this.#outputGeometry(d),
+    };
+  }
+
+  #outputGeometry(d: DisplayLike): {
+    geometry: OutputGeometry;
+    calibrationName: string | null;
+    overlay: CalibrationPreview['overlay'];
+  } {
+    const active = this.#activeCalibration();
+    if (this.#preview) {
+      return {
+        geometry: this.#preview.geometry,
+        calibrationName: 'calibrating',
+        overlay: this.#preview.overlay,
+      };
+    }
+    return {
+      geometry: active?.geometry ?? defaultOutputGeometry(d.scaleFactor),
+      calibrationName: active?.name ?? null,
+      overlay: null,
     };
   }
 
@@ -525,6 +639,8 @@ export class DisplayManager {
   }
 
   #setStatus(status: PlayerStatus): void {
+    // The wizard's patterns only make sense on the fullscreen output.
+    if (status.kind !== 'fullscreen') this.#preview = null;
     this.#status = status;
     this.#deps.onChange(this.getState());
   }

@@ -38,6 +38,12 @@ const api: DmApi = {
     run: () => invoke('benchmark:run'),
     showFile: (file) => invoke('benchmark:showFile', file),
   },
+  calibration: {
+    preview: (p) => invoke('calibration:preview', p),
+    save: (name, geometry) => invoke('calibration:save', name, geometry),
+    select: (id) => invoke('calibration:select', id),
+    delete: (id) => invoke('calibration:delete', id),
+  },
 };
 
 contextBridge.exposeInMainWorld('tabletop', api);

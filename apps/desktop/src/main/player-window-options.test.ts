@@ -1,3 +1,4 @@
+import { defaultOutputGeometry } from '@tabletop/core';
 import { describe, expect, it } from 'vitest';
 import type { DisplayLike } from './display-manager';
 import { playerWindowOptions } from './player-window-options';
@@ -20,6 +21,9 @@ const info = {
   testPattern: false,
   tableMm: { width: 406.4, height: 228.6 },
   refreshHz: 60,
+  geometry: defaultOutputGeometry(),
+  calibrationName: null,
+  overlay: null,
 };
 
 describe('playerWindowOptions', () => {

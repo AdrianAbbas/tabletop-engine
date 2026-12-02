@@ -14,3 +14,7 @@ export * from './commands/apply';
 export * from './commands/history';
 
 export * from './publish';
+
+export * from './grid/geometry';
+export * from './calibration/homography';
+export * from './calibration/output';

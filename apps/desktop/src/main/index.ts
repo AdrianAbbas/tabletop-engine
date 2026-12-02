@@ -9,7 +9,8 @@ import {
   shell,
   type IpcMainInvokeEvent,
 } from 'electron';
-import { createCampaignState } from '@tabletop/core';
+import { createCampaignState, NameSchema, OutputGeometrySchema } from '@tabletop/core';
+import { z } from 'zod';
 import type {
   BenchmarkMeasurement,
   BenchmarkOutcome,
@@ -30,6 +31,7 @@ import {
   systemBasics,
   type SystemInfo,
 } from './benchmark';
+import { CalibrationStore, calibrationPath, fileIo } from './calibration-store';
 import { DisplayManager, type ScreenEvent, type ScreenLike } from './display-manager';
 import { Engine } from './engine';
 import { isValidMeasurement } from './output-fit';
@@ -125,6 +127,32 @@ function screenAdapter(): ScreenLike {
   };
 }
 
+/** What the wizard may show on the player output (validated: it comes from the DM renderer). */
+const Vec2 = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
+const OverlaySchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('square'),
+    sizeMm: z.number().positive().max(5000),
+    centerMm: Vec2,
+    label: z.string().max(200),
+  }),
+  z.strictObject({
+    kind: z.literal('corners'),
+    gridMm: z.number().positive().max(1000),
+    selected: z.number().int().min(0).max(3).nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal('check'),
+    gridMm: z.number().positive().max(1000),
+    squares: z.number().int().min(1).max(100),
+    label: z.string().max(200),
+  }),
+]);
+const CalibrationPreviewSchema = z.strictObject({
+  geometry: OutputGeometrySchema,
+  overlay: OverlaySchema.nullable(),
+});
+
 function toMapImport(a: ImportedAsset): MapImport {
   return { ...a, url: assetUrl(a.asset) };
 }
@@ -142,6 +170,7 @@ async function start(): Promise<void> {
   const engine = new Engine(createCampaignState({ id: 'unsaved', name: 'Untitled campaign' }));
   const dm = createDmWindow();
   const settingsFile = settingsPath(app.getPath('userData'));
+  const calibrations = new CalibrationStore(fileIo(calibrationPath(app.getPath('userData'))));
 
   const sendToDm = (channel: 'engine:snapshot' | 'displays:state', data: unknown) => {
     if (!dm.isDestroyed()) dm.webContents.send(channel, data);
@@ -175,6 +204,7 @@ async function start(): Promise<void> {
     clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
     allowDmDisplay,
     refreshHzOverride: Number.isFinite(e2eRefreshHz) ? e2eRefreshHz : undefined,
+    calibrations,
   });
 
   engine.onDmSnapshot((s) => sendToDm('engine:snapshot', s));
@@ -271,6 +301,38 @@ async function start(): Promise<void> {
       benchmarkDone = null;
     }
   });
+  // --- Output calibration (roadmap 1.4): profiles in calibration.json, wizard preview.
+  handleDm('calibration:preview', (p) => {
+    if (p === null) return displays.previewCalibration(null);
+    const preview = CalibrationPreviewSchema.parse(p);
+    return displays.previewCalibration(preview);
+  });
+  handleDm('calibration:save', (name, geometry) => {
+    const display = displays.calibrationDisplay();
+    if (!display) throw new Error('Choose the table display first.');
+    calibrations.save({
+      name: NameSchema.parse(name),
+      display,
+      geometry: OutputGeometrySchema.parse(geometry),
+    });
+    displays.calibrationChanged();
+    return displays.getState();
+  });
+  handleDm('calibration:select', (id) => {
+    const display = displays.calibrationDisplay();
+    if (!display) throw new Error('Choose the table display first.');
+    if (id !== null && typeof id !== 'string') throw new Error('bad calibration id');
+    calibrations.setForDisplay(display, id);
+    displays.calibrationChanged();
+    return displays.getState();
+  });
+  handleDm('calibration:delete', (id) => {
+    if (typeof id !== 'string') throw new Error('bad calibration id');
+    calibrations.delete(id);
+    displays.calibrationChanged();
+    return displays.getState();
+  });
+
   handleDm('benchmark:showFile', (file) => {
     if (typeof file === 'string') shell.showItemInFolder(file);
   });

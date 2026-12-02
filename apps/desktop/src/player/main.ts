@@ -174,6 +174,10 @@ function updateDataset() {
   output.dataset['videoMaxLoopGapMs'] = gaps.length ? String(Math.round(Math.max(...gaps))) : '';
   output.dataset['mapErrors'] = [...mapErrors.values()].join(' | ');
   output.dataset['maxFps'] = String(stats?.maxFps ?? 'uncapped');
+  output.dataset['animating'] = String(stats?.animating ?? false);
+  output.dataset['renderErrors'] = stats?.renderErrors
+    ? `${stats.renderErrors}: ${stats.lastRenderError ?? ''}`
+    : '';
 }
 setInterval(updateDataset, 250);
 

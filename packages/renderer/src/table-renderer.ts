@@ -85,6 +85,9 @@ export interface RendererStats {
   maxFps: number | null;
   /** Something animated (video, GIF) is on screen, so frames keep being drawn. */
   animating: boolean;
+  /** Frames that failed to draw (each is retried on the next frame). */
+  renderErrors: number;
+  lastRenderError: string | null;
 }
 
 const LAYER_ORDER: LayerId[] = ['background', 'map', 'foreground'];
@@ -329,6 +332,8 @@ export class TableRenderer {
   readonly #pacer: FramePacer;
   #raf = 0;
   #destroyed = false;
+  #renderErrors = 0;
+  #lastRenderError: string | null = null;
 
   private constructor(app: Application, opts: TableRendererOptions) {
     this.app = app;
@@ -351,14 +356,22 @@ export class TableRenderer {
     app.ticker.stop();
     const frame = (now: number) => {
       if (this.#destroyed) return;
-      if (this.#pacer.shouldRender(now)) {
+      // Schedule the next frame first: one failed frame must never freeze the table.
+      this.#raf = requestAnimationFrame(frame);
+      if (!this.#pacer.shouldRender(now)) return;
+      try {
         if (this.#warpTarget) {
           app.renderer.render({ container: this.#flat, target: this.#warpTarget, clear: true });
         }
         app.render();
         this.#opts.onFrame?.(this.#pacer.renders);
+      } catch (e) {
+        this.#renderErrors++;
+        this.#lastRenderError = e instanceof Error ? e.message : String(e);
+        if (this.#renderErrors <= 3) console.error('drawing a frame failed', e);
+        // Try again on the next frame.
+        this.#pacer.invalidate();
       }
-      this.#raf = requestAnimationFrame(frame);
     };
     this.#raf = requestAnimationFrame(frame);
   }
@@ -415,6 +428,8 @@ export class TableRenderer {
       renders: p.renders,
       maxFps: p.maxFps,
       animating: p.animating,
+      renderErrors: this.#renderErrors,
+      lastRenderError: this.#lastRenderError,
     };
   }
 

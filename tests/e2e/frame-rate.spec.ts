@@ -117,6 +117,11 @@ test('only the benchmark runs uncapped', async () => {
     await expect(out).toHaveAttribute('data-loaded-maps', '1', { timeout: 30_000 });
     const b = await measure(player, out, 'data-renders', 2000);
     console.log(
+      `benchmark: mode=${await out.getAttribute('data-mode')}, ` +
+        `animating=${await out.getAttribute('data-animating')}, ` +
+        `render errors: ${(await out.getAttribute('data-render-errors')) || 'none'}`,
+    );
+    console.log(
       `benchmark: ${b.drawnPerS.toFixed(1)} fps (frame clock ${b.rafPerS.toFixed(1)} Hz)`,
     );
     // Every animation frame is drawn (CI renders 4K in software, so the clock itself is slow).

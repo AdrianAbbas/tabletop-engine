@@ -81,7 +81,7 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   — *Ticked 2026-12-05 after green CI (run 47477477997). Save/load pixel-identical: unit test (`fog/raster.test.ts`).
   🔧 Pending: "60 fps while painting" — the benchmark now paints fog every frame; the DM's Aurora R8 run decides it
   (`docs/testing/M1.5-physical.md`).*
-- [ ] **1.6 Campaign storage** ✅ — campaign = folder (`campaign.json`, `scenes/*.json`,
+- [x] **1.6 Campaign storage** ✅ — campaign = folder (`campaign.json`, `scenes/*.json`,
   `assets/`); import copies assets in; autosave + crash recovery; scene folders,
   duplicate, import/export (zip); preload next scene.
   *Accept:* kill the process mid-edit → relaunch recovers ≤ 5 s of work;

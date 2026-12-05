@@ -396,7 +396,13 @@ Branch: `main`
       rendering), 0 fresh loads; DM preview 0 fresh loads**. `player-window.spec.ts` now checks the preload hints
       (only `asset` + `loop`, no DM text, hidden maps excluded).
 - [x] Local: lint ✓, typecheck ✓, Vitest 298/298 ✓, Playwright e2e 37/37 ✓
-- [ ] CI green
+- [x] CI green: run 47487629531 (Linux unit 298 + e2e 37, Windows e2e 35 + build, vision ✓, no retries). Two
+      earlier runs failed on Windows only: (47486603682) temp-folder cleanup after the kill test (files still held by
+      the killed app's helper processes), a slow first map copy and a slow 4K video start → retrying cleanup, longer
+      waits, and the benchmark video is no longer kept in the media cache afterwards; (47487217454) the relaunch
+      after the kill hit the single-instance lock still held by helper processes → the test ends the whole process
+      tree (like Task Manager's "End task") and retries the launch. A real "kill only the main process" can leave the
+      app refusing to start for a few seconds (noted in the M1.6 checklist, step 18).
 - [x] `docs/testing/M1.6-physical.md` (plain steps incl. ending the task in Task Manager, benchmark re-run)
 
 ### Notes (step 1.6)
@@ -411,7 +417,7 @@ Branch: `main`
 
 ## Handoff (for the next session)
 
-**State:** Step **1.6 done** (campaign storage) once CI is green (see the session checklist). All work on `main`.
+**State:** Step **1.6 done** (campaign storage; CI run 47487629531 green). All work on `main`.
 Next is **1.7 DM interface shell** (or 0.3 if the DM asks). Do only the step the DM asks for.
 🔧 Pending from the DM: `docs/testing/M1.6-physical.md` (campaigns, kill-in-Task-Manager recovery, benchmark
 re-run that checks the two Part-1 fixes: no hitch every ~1 s, uncapped again); `docs/testing/M1.5-physical.md`

@@ -30,6 +30,7 @@ const measurement = (frameMs: number): BenchmarkMeasurement => ({
     droppedFrames: 0,
     totalFrames: 300,
   },
+  fog: { operations: 25, tiles: 40, brushPointsPainted: 3600 },
   output: { cssWidth: 1920, cssHeight: 1080, devicePixelRatio: 1, widthPx: 1920, heightPx: 1080 },
   gpu: 'ANGLE (NVIDIA GeForce RTX 2060)',
   pixiVersion: '8.23.0',
@@ -81,6 +82,9 @@ describe('benchmark report', () => {
       expect(saved.frames.frames).toBe(600);
       expect(saved.system.cpu).toBe('Intel i7-9700');
       expect(saved.frameTimesMs).toHaveLength(600);
+      // Roadmap 1.3/1.5: the benchmark scene includes fog, painted live.
+      expect(saved.scene).toMatch(/fog of war/);
+      expect(saved.fog).toEqual({ operations: 25, tiles: 40, brushPointsPainted: 3600 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

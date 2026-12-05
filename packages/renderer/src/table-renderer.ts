@@ -19,6 +19,8 @@ import {
   rectQuad,
   squareGridSegments,
   warpMeshVertices,
+  type Fog,
+  type FogOperation,
   type Grid,
   type Layers,
   type LayerId,
@@ -27,6 +29,7 @@ import {
   type Vec2,
 } from '@tabletop/core';
 import type { CalibrationOverlay } from './calibration-overlay';
+import { FogLayer, PLAYER_FOG_STYLE, type FogStyle } from './fog-layer';
 import { FramePacer } from './frame-pacer';
 import { mapFileKind } from './media';
 import { DEFAULT_VIEW, screenToWorld, worldToScreen, type View } from './view';
@@ -42,6 +45,14 @@ export interface RenderScene {
   /** In draw order (bottom first) within each layer. */
   maps: PublishedMap[];
   grid: Grid;
+  /** Manual fog of war; drawn above the grid. */
+  fog: Fog;
+}
+
+/** DM-only drawing aids for the fog tools (brush outline, shape being drawn), in table-mm. */
+export interface ToolOverlay {
+  circles: { centerMm: Vec2; radiusMm: number }[];
+  lines: { pointsMm: Vec2[]; closed: boolean }[];
 }
 
 export interface TableRendererOptions {
@@ -59,6 +70,8 @@ export interface TableRendererOptions {
   maxFps?: number | null;
   /** Called after each drawn frame (diagnostics and tests). */
   onFrame?(renders: number): void;
+  /** How fog looks: opaque for players (default), semi-transparent for the DM. */
+  fogStyle?: FogStyle;
   /** Size of the drawing area in CSS px and the device-pixel ratio. */
   width: number;
   height: number;
@@ -88,6 +101,8 @@ export interface RendererStats {
   /** Frames that failed to draw (each is retried on the next frame). */
   renderErrors: number;
   lastRenderError: string | null;
+  /** Fog raster tiles in use. */
+  fogTiles: number;
 }
 
 const LAYER_ORDER: LayerId[] = ['background', 'map', 'foreground'];
@@ -316,6 +331,9 @@ export class TableRenderer {
   readonly #world = new Container();
   readonly #layers: Record<LayerId, Container>;
   readonly #grid = new Graphics();
+  readonly #fog: FogLayer;
+  readonly #tools = new Graphics();
+  #toolSpec: ToolOverlay | null = null;
   readonly #overlay = new Container({ label: 'calibration-overlay' });
   readonly #nodes = new Map<string, MapNode>();
   #scene: RenderScene | null = null;
@@ -345,7 +363,8 @@ export class TableRenderer {
       foreground: new Container({ label: 'foreground' }),
     };
     for (const id of LAYER_ORDER) this.#world.addChild(this.#layers[id]);
-    this.#world.addChild(this.#grid);
+    this.#fog = new FogLayer(opts.fogStyle ?? PLAYER_FOG_STYLE);
+    this.#world.addChild(this.#grid, this.#fog.container, this.#tools);
     this.#flat.addChild(this.#background, this.#world, this.#overlay);
     this.#output.addChild(this.#flat);
     app.stage.addChild(this.#output);
@@ -430,6 +449,7 @@ export class TableRenderer {
       animating: p.animating,
       renderErrors: this.#renderErrors,
       lastRenderError: this.#lastRenderError,
+      fogTiles: this.#fog.tileCount,
     };
   }
 
@@ -546,7 +566,57 @@ export class TableRenderer {
       }
     }
     this.#drawGrid();
+    this.#fog.setFog(scene?.fog ?? null);
     this.#updateAnimating();
+  }
+
+  /**
+   * A fog operation the DM is still drawing (brush stroke, shape), shown on
+   * top of the scene's fog until the scene contains an operation with the same
+   * id (then it is dropped by itself, so the change never flickers). `null` =
+   * cancel.
+   */
+  setFogPreview(op: FogOperation | null): void {
+    this.#fog.setPreview(op);
+    this.#pacer.invalidate();
+  }
+
+  /** Fog density 0 (clear) – 255 (fogged) at a table-mm point, preview included. */
+  fogAt(p: Vec2): number {
+    return this.#fog.valueAt(p);
+  }
+
+  /** DM drawing aids for the fog tools (null = none). */
+  setToolOverlay(overlay: ToolOverlay | null): void {
+    this.#toolSpec = overlay;
+    this.#drawTools();
+  }
+
+  #drawTools(): void {
+    const g = this.#tools;
+    g.clear();
+    this.#pacer.invalidate();
+    const spec = this.#toolSpec;
+    if (!spec) return;
+    const w = 1.5 * this.#devicePxMm() * this.#resolution; // 1.5 CSS px
+    for (const c of spec.circles) g.circle(c.centerMm.x, c.centerMm.y, c.radiusMm);
+    for (const l of spec.lines) {
+      const [first, ...rest] = l.pointsMm;
+      if (!first) continue;
+      g.moveTo(first.x, first.y);
+      for (const p of rest) g.lineTo(p.x, p.y);
+      if (l.closed) g.closePath();
+    }
+    g.stroke({ width: w * 2.5, color: 0x000000, alpha: 0.6 });
+    for (const c of spec.circles) g.circle(c.centerMm.x, c.centerMm.y, c.radiusMm);
+    for (const l of spec.lines) {
+      const [first, ...rest] = l.pointsMm;
+      if (!first) continue;
+      g.moveTo(first.x, first.y);
+      for (const p of rest) g.lineTo(p.x, p.y);
+      if (l.closed) g.closePath();
+    }
+    g.stroke({ width: w, color: 0xffc533, alpha: 1 });
   }
 
   #drawBackground(): void {
@@ -629,6 +699,8 @@ export class TableRenderer {
     this.#drawBackground();
     this.#drawGrid();
     this.#drawOverlay();
+    this.#fog.setVisibleBounds(this.#visibleRect());
+    this.#drawTools();
   }
 
   /** The visible part of the table, as an axis-aligned rectangle in table-mm. */
@@ -801,6 +873,7 @@ export class TableRenderer {
     this.#nodes.clear();
     this.#warpMesh?.destroy();
     this.#warpTarget?.destroy(true);
+    this.#fog.destroy();
     this.app.destroy({ removeView: true }, { children: true });
   }
 }

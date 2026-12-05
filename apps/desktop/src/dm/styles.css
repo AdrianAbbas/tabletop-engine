@@ -69,6 +69,25 @@ body,
   cursor: grabbing;
 }
 
+.viewport-canvas.fog-tool,
+.viewport-canvas.fog-tool:active {
+  cursor: crosshair;
+}
+
+/* A row of buttons where one is chosen (fog tool, reveal/hide). */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.segmented button.selected {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
 .viewport-overlay {
   position: absolute;
   inset: 0;

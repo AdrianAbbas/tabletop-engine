@@ -226,6 +226,7 @@ async function start(): Promise<void> {
   handleDm('engine:undo', () => engine.undo());
   handleDm('engine:redo', () => engine.redo());
   handleDm('engine:publish', () => engine.publish());
+  handleDm('engine:setAutoPublishFog', (on) => engine.setAutoPublishFog(on === true));
   handleDm('displays:getState', () => displays.getState());
   handleDm('displays:select', (id) => {
     if (id !== null && typeof id !== 'number')

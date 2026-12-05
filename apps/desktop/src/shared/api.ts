@@ -14,6 +14,8 @@ export interface EngineSnapshot {
   hasUnpublishedChanges: boolean;
   /** Revision of the last payload sent to the players. */
   publishedRevision: number;
+  /** Live play: fog changes are sent to the players at once (everything else still needs Publish). */
+  autoPublishFog: boolean;
 }
 
 /** A connected display as listed in the DM window. */
@@ -171,6 +173,8 @@ export interface BenchmarkMeasurement {
     droppedFrames: number;
     totalFrames: number;
   } | null;
+  /** The benchmark's fog: fixed operations plus a brush stroke painted live (one point per frame). */
+  fog: { operations: number; tiles: number; brushPointsPainted: number } | null;
   output: {
     cssWidth: number;
     cssHeight: number;
@@ -215,6 +219,8 @@ export interface DmApi {
     redo(): Promise<EngineSnapshot>;
     /** Sends the current working state (filtered) to the players. */
     publish(): Promise<EngineSnapshot>;
+    /** Live play: send fog changes to the players without Publish. */
+    setAutoPublishFog(on: boolean): Promise<EngineSnapshot>;
     onSnapshot(listener: (snapshot: EngineSnapshot) => void): () => void;
   };
   displays: {
@@ -263,6 +269,7 @@ export type DmInvokeChannel =
   | 'engine:undo'
   | 'engine:redo'
   | 'engine:publish'
+  | 'engine:setAutoPublishFog'
   | 'displays:getState'
   | 'displays:select'
   | 'displays:setSimulation'

@@ -6,9 +6,10 @@ import type { BenchmarkMeasurement, OutputInfo } from '../shared/api';
 
 /**
  * Benchmark scene (roadmap 1.3): a fixed 4K looping video filling the player
- * output plus a 1-inch grid, measured for 60 s. CI has no GPU, so every fps
- * acceptance check uses this on the minimum-target PC (Aurora R8, RTX 2060).
- * Fog joins the scene when step 1.5 adds it. No Electron imports.
+ * output plus a 1-inch grid and fog of war (1.5: revealed rooms and corridors,
+ * plus a brush stroke painted live, one point per frame), measured for 60 s.
+ * CI has no GPU, so every fps acceptance check uses this on the
+ * minimum-target PC (Aurora R8, RTX 2060). No Electron imports.
  */
 export const BENCHMARK_DURATION_MS = 60_000;
 export const BENCHMARK_WARMUP_MS = 3_000;
@@ -39,6 +40,7 @@ export interface BenchmarkReport {
   frames: FrameSummary;
   output: BenchmarkMeasurement['output'] & { mode: 'fullscreen' | 'simulation' };
   video: BenchmarkMeasurement['video'];
+  fog: BenchmarkMeasurement['fog'];
   rendererGpu: string | null;
   pixiVersion: string;
   system: SystemInfo;
@@ -69,7 +71,9 @@ export function buildReport(
     version: 1,
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
-    scene: '4K (3840 × 2160) 30 fps H.264 looping video covering the output + 1-inch grid',
+    scene:
+      '4K (3840 × 2160) 30 fps H.264 looping video covering the output + 1-inch grid + fog of war ' +
+      '(hidden table, revealed rooms and corridors, a 1-inch brush painting one point per frame)',
     verdict: {
       fpsMedian: frames.fpsMedian,
       requiredMedian: BENCHMARK_MIN_MEDIAN_FPS,
@@ -79,6 +83,7 @@ export function buildReport(
     frames,
     output: { ...m.output, mode: info.mode },
     video: m.video,
+    fog: m.fog,
     rendererGpu: m.gpu,
     pixiVersion: m.pixiVersion,
     system,

@@ -1,4 +1,4 @@
-import type { PlayerPayload } from '@tabletop/core';
+import type { Fog, FogOperation, PlayerPayload } from '@tabletop/core';
 import { isIdentityWarp } from '@tabletop/core';
 import {
   coverSize,
@@ -79,7 +79,13 @@ async function createRenderer(): Promise<TableRenderer | null> {
 function sceneFromPayload(): RenderScene | null {
   const s = payload?.scene;
   if (!s) return null;
-  return { backgroundColor: s.backgroundColor, layers: s.layers, maps: s.maps, grid: s.grid };
+  return {
+    backgroundColor: s.backgroundColor,
+    layers: s.layers,
+    maps: s.maps,
+    grid: s.grid,
+    fog: s.fog,
+  };
 }
 
 /**
@@ -181,7 +187,91 @@ function updateDataset() {
 }
 setInterval(updateDataset, 250);
 
-// --- Benchmark (roadmap 1.3): fixed 4K video + grid, frame times over N seconds.
+/**
+ * Benchmark fog (roadmap 1.3/1.5): the table starts hidden, with rooms
+ * revealed as rectangles, circles and polygons and corridors painted with the
+ * brush, so fog tiles cover the whole output. Fixed (no randomness) so runs
+ * are comparable.
+ */
+function benchmarkFog(table: { width: number; height: number }): Fog {
+  const ops: FogOperation[] = [];
+  const w = table.width;
+  const h = table.height;
+  let n = 0;
+  const id = () => `bench-fog-${n++}`;
+  for (let i = 0; i < 6; i++) {
+    const x = -w / 2 + (w * (i + 0.5)) / 6;
+    ops.push({
+      id: id(),
+      mode: 'reveal',
+      shape: { kind: 'rect', minMm: { x: x - 40, y: -h / 4 - 30 }, widthMm: 80, heightMm: 60 },
+    });
+    ops.push({
+      id: id(),
+      mode: 'reveal',
+      shape: { kind: 'circle', centerMm: { x, y: h / 4 }, radiusMm: 35 },
+    });
+    ops.push({
+      id: id(),
+      mode: 'reveal',
+      shape: {
+        kind: 'polygon',
+        pointsMm: [
+          { x: x - 30, y: -15 },
+          { x: x + 30, y: -25 },
+          { x: x + 20, y: 25 },
+          { x: x - 25, y: 15 },
+        ],
+      },
+    });
+  }
+  const corridor = (y: number) =>
+    Array.from({ length: 60 }, (_, k) => ({
+      x: -w / 2 + (w * k) / 59,
+      y: y + Math.sin(k / 4) * 12,
+    }));
+  for (const y of [-h / 4, 0, h / 4]) {
+    ops.push({
+      id: id(),
+      mode: 'reveal',
+      shape: { kind: 'stroke', pointsMm: corridor(y), radiusMm: 9 },
+    });
+  }
+  // Some re-fogged spots.
+  for (let i = 0; i < 4; i++) {
+    ops.push({
+      id: id(),
+      mode: 'hide',
+      shape: { kind: 'circle', centerMm: { x: -w / 3 + (i * w) / 4.5, y: 0 }, radiusMm: 12 },
+    });
+  }
+  return { enabled: true, initial: 'hidden', operations: ops };
+}
+
+/**
+ * The live brush stroke of the benchmark: one new point per frame, a
+ * 1-inch-wide reveal brush wandering over the table, like a DM painting
+ * (the most expensive fog work: rasterising + uploading each frame).
+ */
+function benchmarkBrush(frame: number, table: { width: number; height: number }): FogOperation {
+  const STROKE_POINTS = 240;
+  const stroke = Math.floor(frame / STROKE_POINTS);
+  const count = (frame % STROKE_POINTS) + 1;
+  const points = Array.from({ length: count }, (_, k) => {
+    const t = (k / STROKE_POINTS) * Math.PI * 2;
+    return {
+      x: Math.sin(t + stroke) * table.width * 0.4,
+      y: Math.sin(t * 2 + stroke * 0.7) * table.height * 0.35,
+    };
+  });
+  return {
+    id: `bench-brush-${stroke}`,
+    mode: stroke % 2 === 0 ? 'reveal' : 'hide',
+    shape: { kind: 'stroke', pointsMm: points, radiusMm: 12.7 },
+  };
+}
+
+// --- Benchmark (roadmap 1.3 + 1.5): fixed 4K video + grid + fog (painted live), frame times over N seconds.
 async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement> {
   const r = await ensureRenderer();
   const { width, height, dpr } = cssSize();
@@ -190,6 +280,7 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
     error,
     frameTimesMs: [],
     video: null,
+    fog: null,
     output: { cssWidth: width, cssHeight: height, devicePixelRatio: dpr, ...measured },
     gpu: r?.gpuDescription() ?? null,
     pixiVersion: PIXI_VERSION,
@@ -226,6 +317,7 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
       opacity: 0.6,
       lineWidthMm: 0.5,
     },
+    fog: benchmarkFog(table),
   };
   benchmark = { scene };
   mapErrors.delete('benchmark-video');
@@ -244,12 +336,15 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
     await new Promise((res) => setTimeout(res, req.warmupMs));
     const before = r.stats().videoQuality['benchmark-video'];
     const frameTimesMs: number[] = [];
+    let brushPoints = 0;
     await new Promise<void>((resolve) => {
       let last: number | null = null;
       const end = performance.now() + req.durationMs;
       const tick = (now: number) => {
         if (last !== null) frameTimesMs.push(now - last);
         last = now;
+        // The DM painting fog: one more brush point every frame.
+        r.setFogPreview(benchmarkBrush(brushPoints++, table));
         if (now >= end) resolve();
         else requestAnimationFrame(tick);
       };
@@ -272,12 +367,18 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
             totalFrames: q.totalFrames - (before?.totalFrames ?? 0),
           }
         : null,
+      fog: {
+        operations: scene.fog.operations.length,
+        tiles: stats.fogTiles,
+        brushPointsPainted: brushPoints,
+      },
       output: { cssWidth: width, cssHeight: height, devicePixelRatio: dpr, ...measured },
       gpu: r.gpuDescription(),
       pixiVersion: PIXI_VERSION,
     };
   } finally {
     benchmark = null;
+    r.setFogPreview(null);
     r.setScene(null);
     mapErrors.delete('benchmark-video');
     render();
@@ -306,6 +407,7 @@ window.tabletopPlayer.onBenchmark((req) => {
         error: e instanceof Error ? e.message : String(e),
         frameTimesMs: [],
         video: null,
+        fog: null,
         output: { cssWidth: 0, cssHeight: 0, devicePixelRatio: 1, ...measured },
         gpu: null,
         pixiVersion: PIXI_VERSION,

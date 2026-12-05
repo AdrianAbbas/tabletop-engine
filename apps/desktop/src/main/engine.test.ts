@@ -84,4 +84,94 @@ describe('Engine', () => {
     engine.redo();
     expect(snaps).toEqual([true, false]);
   });
+
+  describe('fog (roadmap 1.5)', () => {
+    const reveal = (id: string) => ({
+      type: 'fog.addOperation',
+      sceneId: 's1',
+      operation: {
+        id,
+        mode: 'reveal',
+        shape: { kind: 'circle', centerMm: { x: 0, y: 0 }, radiusMm: 30 },
+      },
+    });
+
+    it('fog changes wait for Publish like every other edit', () => {
+      const { engine, received } = setup();
+      engine.publish();
+      engine.execute(reveal('f1'));
+      engine.execute({ type: 'fog.reset', sceneId: 's1', initial: 'revealed' });
+      expect(received).toHaveLength(1);
+      expect(engine.playerPayload.scene?.fog.operations).toEqual([]);
+      expect(engine.playerPayload.scene?.fog.initial).toBe('hidden');
+      engine.publish();
+      expect(received[1]!.scene?.fog.initial).toBe('revealed');
+    });
+
+    it('auto-publish sends fog at once, and only fog', () => {
+      const { engine, received } = setup();
+      engine.publish();
+      // An unrelated edit the DM hasn't published yet…
+      engine.execute({ type: 'grid.update', sceneId: 's1', patch: { sizeMm: 30 } });
+      expect(engine.setAutoPublishFog(true).autoPublishFog).toBe(true);
+      expect(received).toHaveLength(1); // fog unchanged: nothing to send
+      engine.execute(reveal('f1'));
+      expect(received).toHaveLength(2);
+      const p = received[1]!;
+      expect(PlayerPayloadSchema.parse(p)).toEqual(p);
+      expect(p.scene?.fog.operations.map((o) => o.id)).toEqual(['f1']);
+      // …is still not sent.
+      expect(p.scene?.grid.sizeMm).toBe(25.4);
+      expect(JSON.stringify(p)).not.toContain(SECRET);
+      expect(engine.snapshot().hasUnpublishedChanges).toBe(true);
+      expect(p.revision).toBeGreaterThan(received[0]!.revision);
+
+      // Undo of a fog stroke is live too; undo of the grid edit isn't fog.
+      engine.undo();
+      expect(received).toHaveLength(3);
+      expect(received[2]!.scene?.fog.operations).toEqual([]);
+    });
+
+    it('auto-publish leaves no pending change when fog was the only edit', () => {
+      const { engine } = setup();
+      engine.publish();
+      engine.setAutoPublishFog(true);
+      engine.execute(reveal('f1'));
+      expect(engine.snapshot().hasUnpublishedChanges).toBe(false);
+    });
+
+    it('turning auto-publish on sends fog painted before', () => {
+      const { engine, received } = setup();
+      engine.publish();
+      engine.execute(reveal('f1'));
+      expect(received).toHaveLength(1);
+      engine.setAutoPublishFog(true);
+      expect(received).toHaveLength(2);
+      expect(received[1]!.scene?.fog.operations).toHaveLength(1);
+    });
+
+    it('never auto-publishes a scene the players are not seeing', () => {
+      const { engine, received } = setup();
+      engine.setAutoPublishFog(true);
+      engine.execute(reveal('f1')); // nothing published yet
+      expect(received).toHaveLength(0);
+      engine.publish();
+      engine.execute({ type: 'scene.create', scene: createScene({ id: 's2', name: 'Next' }) });
+      engine.execute({
+        type: 'fog.addOperation',
+        sceneId: 's2',
+        operation: {
+          id: 'x',
+          mode: 'reveal',
+          shape: { kind: 'rect', minMm: { x: 0, y: 0 }, widthMm: 10, heightMm: 10 },
+        },
+      });
+      expect(received).toHaveLength(1);
+      expect(received[0]!.scene?.id).toBe('s1');
+    });
+
+    it('auto-publish is off by default', () => {
+      expect(setup().engine.snapshot().autoPublishFog).toBe(false);
+    });
+  });
 });

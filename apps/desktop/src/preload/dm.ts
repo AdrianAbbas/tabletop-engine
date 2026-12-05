@@ -20,6 +20,7 @@ const api: DmApi = {
     undo: () => invoke('engine:undo'),
     redo: () => invoke('engine:redo'),
     publish: () => invoke('engine:publish'),
+    setAutoPublishFog: (on) => invoke('engine:setAutoPublishFog', on),
     onSnapshot: (l) => subscribe('engine:snapshot', l),
   },
   displays: {

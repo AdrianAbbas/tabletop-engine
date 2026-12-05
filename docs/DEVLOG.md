@@ -285,7 +285,8 @@ Branch: `main`
       rendering starved tests running beside it. Fix: that test runs a 20 s benchmark and checks it measured during
       it; the frame-rate tests now run in their own Playwright project (`timing`) after all other tests, one at a
       time (`playwright.config.ts`; screenshot baselines keep their names via `snapshotPathTemplate`).
-- [x] Final push without `[skip ci]`; CI green (see handoff)
+- [x] CI green: run 47478785777 (Linux e2e 31/31 incl. `timing` project, Windows e2e 29/29 + build, vision ✓, no
+      retries). Final push (this devlog line) without `[skip ci]`
 
 ---
 

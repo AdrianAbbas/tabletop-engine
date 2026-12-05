@@ -239,51 +239,117 @@ Branch: `main`
 
 ---
 
+## Session — M1.4 results + Step 1.5 Manual fog of war (2026-12-05)
+
+Branch: `main`
+
+**Part 0 — M1.4 physical results**
+- [x] Record the DM's M1.4 results in `docs/testing/M1.4-physical.md` (231PQPY 23" 1080p monitor: every check OK;
+      the 6-inch square was already right before adjusting because the monitor is ~96 px/in, so calibration accuracy is
+      **not** really tested — the projector run is still pending). UI note for 1.7: the Grid panel is easy to miss
+      below the map list.
+
+**Part 1 — fog raster, renderer, engine, DM tools** (`792bf49`, `[skip ci]`)
+- [x] Core `fog/raster.ts`: deterministic sparse raster (0.5 mm pixels, 256 px = 128 mm tiles), all four shapes with
+      1-px anti-aliased edges, incremental append, partial rebuild on undo, live stroke preview
+- [x] Renderer `fog-layer.ts`: fog in `#world` above the grid (warped with the map), opaque black for players,
+      semi-transparent navy for the DM; seam-free quads; brush/polygon outline overlay (DM)
+- [x] Engine: "Auto-publish fog" sends only the fog of the published scene (other edits still wait for Publish)
+- [x] DM: Fog panel (fog on/off, Pan/Brush/Rectangle/Circle/Polygon, Reveal/Hide, brush size, Hide all, Reveal all,
+      Undo/Redo, auto-publish) + shortcuts (V B R C P, X, [ ], Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z)
+- [x] Benchmark scene: fixed fog (rooms + corridors + re-fogged spots) and a 1-inch brush painting one point per frame;
+      report gets a `fog` block
+- [x] Unit tests: raster 18 (incl. save/load pixel-identical), engine fog 6, benchmark report
+
+**Part 2 — e2e + default** (`bcd8404`, `[skip ci]`)
+- [x] New scenes start with fog **off** (`createDefaultFog`), so an added map shows on the table at once
+- [x] `tests/e2e/fog.spec.ts` (5 tests): opaque/see-through + publish rule; every tool, hide, undo/redo, hide/reveal
+      all; auto-publish never sends a stroke while it is painted; **every fogged player pixel exactly black** (simulation,
+      and through warp + rotation + mirror); benchmark e2e checks the fog block
+
+**Part 3 — docs**
+- [x] `docs/testing/M1.5-physical.md` (plain numbered steps)
+- [x] Handoff updated
+- [ ] Final push without `[skip ci]`; CI green
+- [ ] Tick 1.5 in the roadmap
+
+---
+
+### Notes (step 1.5)
+
+- Local: lint ✓, typecheck ✓, Vitest 249/249 ✓, Playwright e2e 31/31 ✓ (Linux, xvfb).
+- **Pixel-identical save/load** (roadmap acceptance) is tested in `packages/core/src/fog/raster.test.ts`: a scene with
+  80 busy operations → JSON text → `parseSceneDocument` → raster compared byte for byte. The raster uses only
+  + − × ÷ √ (exactly rounded in IEEE 754), so it is the same on every machine. Storage itself is step 1.6; it only
+  has to save the operation list (already in the scene schema).
+- **Why a CPU raster:** byte-exact and unit-testable without a GPU (CI has none), and incremental: appending an
+  operation only rasterises it; undo rebuilds only the tiles the removed operation touched, replaying every
+  operation clipped to each tile (always equal to a fresh build — tested). A long brush stroke while painting costs
+  only its new segments. Measured here: a 100-point 1.6-inch stroke ≈ 12 ms to rasterise from scratch; extending a
+  stroke is well under 1 ms per point.
+- **No seams:** each fog tile is its own quad with its own texture, plain quads cover untouched fog; all corners are
+  multiples of 128 mm and every quad is batched (same CPU transform), so neighbours share bit-identical screen
+  corners. The e2e tests check every pixel of the player output.
+- **Players never see painting:** the player only gets fog through a payload (Publish or auto-publish). Auto-publish
+  fires on *finished* operations (mouse up, shape closed, undo/redo, hide/reveal all), never mid-stroke. The DM's
+  stroke preview lives only in the DM renderer (`setFogPreview`); it is dropped by itself when the engine's scene
+  contains the operation's id, so the DM view doesn't flicker either.
+- "60 fps while painting" can't be measured in CI (no GPU, software frame clock 5–10 Hz). It is part of the benchmark
+  now (the brush paints every frame) → the DM's Aurora R8 run decides it (🔧).
+- Auto-publish is not remembered between launches (off at every start, on purpose: a session choice).
+- Undo/redo is the engine's global history: it undoes the last change of any kind (fog, grid, maps…), shown in the
+  Fog panel for now; 1.7 may move it to the toolbar.
+
 ## Handoff (for the next session)
 
-**State:** Step **1.4 done** (grid + physical calibration, incl. output warp + mirror), plus the frame-cap fix after
-the M1.3 benchmark. All work on `main`. Next is **1.5 Manual fog of war** (or 0.3 if the DM asks). Do only the step
-the DM asks for.
-🔧 Pending from the DM: `docs/testing/M1.4-physical.md` on the TV now and on the projector later (acceptance:
-12 squares = 12 in ± 1 mm on the projector); the **Aurora R8 benchmark** from `docs/testing/M1.3-physical.md`
-(the 1.3 fps target is unverified until then). M1.3 checks on the main PC: all OK, benchmark 238.1 fps median
-(`docs/testing/benchmarks/main-pc-2026-12-02.json`, uncapped benchmark — still comparable after the frame cap).
+**State:** Step **1.5 done** (manual fog of war). All work on `main`. Next is **1.6 Campaign storage** (or 0.3 if the
+DM asks). Do only the step the DM asks for.
+🔧 Pending from the DM: `docs/testing/M1.5-physical.md` (fog on the TV, later the projector, plus the benchmark with
+fog); `docs/testing/M1.4-physical.md` **on the projector** (the TV run passed but the monitor is ~96 px/in, so
+calibration accuracy is untested; acceptance 12 squares = 12 in ± 1 mm); the **Aurora R8 benchmark** (1.3 fps target
+and now 1.5 "60 fps while painting" are unverified until then; main PC: 238.1 fps median before fog was added).
+**UI note for 1.7:** the DM found the Grid panel easy to miss below the map list; the Fog panel now sits at the top
+of the sidebar. Plan the panel layout with that in mind.
 
 **DM's hardware:** see CLAUDE.md / ARCHITECTURE §8.0 (budget projector, existing webcam; targets on the
 Aurora R8 / RTX 2060).
 
 **Rendering loop (don't regress):** `TableRenderer` draws only through `FramePacer` (`frame-pacer.ts`): capped at
 the display refresh, idle when nothing changes, uncapped only for the benchmark (`setMaxFps(null)`). Anything that
-changes what's on screen must call `invalidate()` (setScene/setView/resize/overlay/grid already do); animated media
+changes what's on screen must call `invalidate()` (setScene/setView/resize/overlay/grid/fog already do); animated media
 set `animating`. Don't restart Pixi's app ticker. `onFrame` reports drawn frames (`data-renders` in tests).
 
 **Fullscreen player window (unchanged, don't regress):** `player-window-options.ts` — frameless, `thickFrame` on,
 **`resizable: true`**; safety net `output-fit.ts`. See the 1.2/1.3 notes above.
 
-**What 1.4 built (what 1.5+ builds on):**
-- `packages/core`: `grid/geometry.ts` (square/hex segments, `hexAt`, `hexCenter`, `squareAt` — use these for
-  snapping/measuring later), `grid/map-size.ts`, `calibration/homography.ts`, `calibration/output.ts`
-  (`OutputGeometry`, `OutputCalibration`, `tableToOutput`/`outputToTable`, `tableAreaMm`). Camera↔projector
-  calibration (3.3) should produce the same `OutputGeometry` warp (or replace the 4 corners with a camera-measured
-  homography) so the renderer path stays the same.
-- `packages/renderer`: `setOutputCalibration(mirror, corners | null)`, `setOverlay(CalibrationOverlay | null)`,
-  grid from the scene. **Fog (1.5) goes inside `#world`** (table-mm) above the grid so it is warped with the map;
-  the benchmark scene must get fog then (roadmap 1.3 says video + grid + fog).
-- Main: `calibration-store.ts`, `DisplayManager` (`calibrationDisplay()`, `previewCalibration()`,
-  `calibrationChanged()`, `OutputInfo.geometry/overlay/calibrationName/refreshHz`), IPC `calibration:*` (validated
-  with zod in `main/index.ts`).
-- DM: `GridPanel.tsx` (+ `NumberField`), `CalibrationPanel.tsx`, `CalibrationWizard.tsx` (replaces the map viewport
-  while open), `MapSize` in `ScenePanel.tsx`. `dm-window.spec.ts` still lists every control on a fresh start (no scene,
-  no display → the new panels add no controls there).
+**What 1.5 built (what 1.6+ builds on):**
+- Fog model unchanged (`schema/fog.ts`: `enabled`, `initial`, ordered `operations` of rect/circle/polygon/stroke in
+  table-mm; commands `fog.addOperation/removeOperation/reset/replace/setEnabled`). `createDefaultFog()` is now
+  **enabled: false**. **1.6 storage only needs to save the scene JSON** — the raster is rebuilt from it, identically.
+  A long campaign could accumulate many strokes; if load time grows, compact with a raster snapshot (new schema
+  version) — not needed yet.
+- `packages/core/src/fog/raster.ts`: `FogRaster` (`setFog` → changed tile keys, `setPreview`, `tile`, `valueAt`),
+  `rasterizeFog`, `fogRastersEqual`, constants `FOG_PX_MM` 0.5 / `FOG_TILE_PX` 256 / `FOG_TILE_MM` 128. Pixel value =
+  fog density (255 fogged). Dynamic fog (2.4) can combine its visibility mask with this raster (e.g. explored memory
+  as another raster with the same tiling).
+- `packages/renderer`: `RenderScene.fog` (required), `TableRendererOptions.fogStyle` (`PLAYER_FOG_STYLE` default,
+  `DM_FOG_STYLE`), `setFogPreview(op)`, `fogAt(p)`, `setToolOverlay({circles, lines})`, `stats().fogTiles`.
+  `fog-layer.ts` explains the seam-free quad layout — keep corners on the 128 mm lattice and quads batched.
+- Engine: `setAutoPublishFog(on)`, `EngineSnapshot.autoPublishFog`; `#publishFog()` replaces only the published
+  scene's fog in the last payload (still schema-validated), then recomputes `hasUnpublishedChanges`.
+- DM: `FogPanel.tsx` (tool state `FogTool` lives in `App.tsx`, not in the scene), painting in `MapViewport.tsx`
+  (left button draws with a fog tool; middle/right pans), shortcuts in `App.tsx` (ignored while typing in a box or
+  while the calibration wizard is open). Benchmark fog + live brush: `player/main.ts` (`benchmarkFog`, `benchmarkBrush`).
 
-**Known limitations:** the grid origin can't be moved from the UI yet (maps are aligned to the grid by
-"Squares wide" instead); with a projector mounted upside down the wizard's miniature is upside down relative to the
-table (the numbered corners on the table tell which handle is which); the warp is a single homography (fine for a
-flat table; lens distortion isn't corrected); imports are still forgotten on quit (1.6); GIF memory as before.
-Calibration accuracy on a real projector is **unverified until the DM's physical check** (only simulated here).
-The stray remote branch `debug-dpi-probe` (temporary CI probe) could not be deleted from this session's proxy.
+**Known limitations:** fog edges are crisp (1 fog pixel = 0.5 mm anti-aliasing; no soft/feathered brush); fog is
+forgotten on quit like maps (1.6); undo is global (not fog-only); no "show the players' view" toggle in the DM
+window (the DM sees fog semi-transparent always); the grid origin still can't be moved; with a projector mounted
+upside down the wizard's miniature is upside down; lens distortion isn't corrected. Calibration accuracy and fog
+painting fps on real hardware are **unverified until the DM's physical checks** (only simulated here). The stray
+remote branch `debug-dpi-probe` (temporary CI probe) could not be deleted from this session's proxy.
 
 **Things to know (unchanged):** DM tests only the CI artifact `TabletopEngine-Windows` (unsigned portable exe).
 Electron as root needs `--no-sandbox` (e2e adds it). TS pinned ~6.0; zod v4. `PROTOCOL_VERSION` bump both sides.
 Prettier ignores `*.md`/`docs/`. CI has no GPU — no fps acceptance from CI; its software frame clock can be as slow
-as ~5 Hz, so frame-rate e2e tests use very low caps.
+as ~5 Hz, so frame-rate e2e tests use very low caps. Checkboxes driven by IPC state must show a click at once
+(Playwright's `check()` fails otherwise — see `PlayerDisplayPanel.tsx`, `FogPanel.tsx`).

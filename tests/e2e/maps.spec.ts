@@ -283,7 +283,10 @@ test('benchmark: runs the 4K scene on the player output and saves the results fi
     await expect(run).toBeDisabled(); // no player window yet
     const player = await openSimulation(app, dm);
     await run.click();
-    await expect(player.getByTestId('player-output')).toHaveAttribute('data-mode', 'benchmark');
+    // The Windows runner can take several seconds to start the 4K video.
+    await expect(player.getByTestId('player-output')).toHaveAttribute('data-mode', 'benchmark', {
+      timeout: 20_000,
+    });
     const result = dm.getByTestId('benchmark-result');
     await expect(result).toContainText('Median', { timeout: 45_000 });
     await expect(player.getByTestId('player-output')).toHaveAttribute('data-mode', 'map');
@@ -298,6 +301,8 @@ test('benchmark: runs the 4K scene on the player output and saves the results fi
     expect(report.scene).toMatch(/fog of war/);
     expect(report.fog.operations).toBeGreaterThan(10);
     expect(report.fog.tiles).toBeGreaterThan(0);
+    // The benchmark's 4K video is not kept loaded afterwards.
+    await expect(player.getByTestId('player-output')).toHaveAttribute('data-cached-maps', '0');
     expect(report.fog.brushPointsPainted).toBeGreaterThan(5);
     expect(report.verdict.note).toMatch(/simulation window/);
     expect(report.system.cpuCores).toBeGreaterThan(0);

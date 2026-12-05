@@ -322,6 +322,8 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
     benchmark = null;
     r.setFogPreview(null);
     r.setScene(null);
+    r.clearCache();
+    preloadApplied = null; // load the preload list again
     mapErrors.delete('benchmark-video');
     render();
   }

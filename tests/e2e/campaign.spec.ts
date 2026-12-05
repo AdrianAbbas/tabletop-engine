@@ -27,7 +27,10 @@ async function answerSave(app: ElectronApplication, path: string) {
 async function addMap(app: ElectronApplication, dm: Page, file: string, name = file) {
   await answerOpen(app, file);
   await dm.getByRole('button', { name: 'Add map…' }).click();
-  await expect(dm.getByTestId('map-list').locator('li', { hasText: name })).toBeVisible();
+  // Generous: on Windows the first copy into a brand-new campaign folder can be slow (virus scan).
+  await expect(dm.getByTestId('map-list').locator('li', { hasText: name })).toBeVisible({
+    timeout: 20_000,
+  });
 }
 
 const scenes = (dm: Page) => dm.getByTestId('scene-list').locator('.scene-button');

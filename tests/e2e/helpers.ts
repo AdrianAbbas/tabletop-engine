@@ -9,7 +9,17 @@ const mainEntry = fileURLToPath(new URL('../../apps/desktop/out/main/index.js', 
 /** A fresh settings folder per test, so remembered choices don't leak between tests. */
 export function makeUserDataDir(): { dir: string; cleanup(): void } {
   const dir = mkdtempSync(join(tmpdir(), 'tabletop-e2e-'));
-  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    cleanup: () => {
+      try {
+        // Windows: Chromium helper processes of a killed app can hold files for a moment.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      } catch (e) {
+        console.warn(`could not remove ${dir} (left for the OS to clean up):`, e);
+      }
+    },
+  };
 }
 
 export async function launch(

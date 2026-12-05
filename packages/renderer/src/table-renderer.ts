@@ -720,6 +720,12 @@ export class TableRenderer {
     this.#trimCache();
   }
 
+  /** Drops every off-screen map (e.g. the benchmark's video). The next `preload()` loads its list again. */
+  clearCache(): void {
+    for (const n of this.#cache) n.destroy();
+    this.#cache = [];
+  }
+
   #createNode(m: PublishedMap, offScreen: boolean): MapNode {
     return new MapNode(
       m,

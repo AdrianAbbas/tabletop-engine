@@ -276,7 +276,16 @@ Branch: `main`
       does no extra per-frame work). Fix: the test measures again (up to 5×, 2 s apart) while the clock is too slow
       instead of failing. Windows e2e + build and vision were green.
 - [x] CI green: run 47477477997 (Linux e2e 31/31, Windows e2e 29/29 + build, vision ✓, no flaky retries)
-- [x] Tick 1.5 in the roadmap; final push without `[skip ci]` (docs only)
+- [x] Tick 1.5 in the roadmap
+- [x] The docs-only push after it (run 47477963870) still failed: Windows `frame-rate.spec.ts` "only the benchmark
+      runs uncapped" (both attempts), plus two tests green only on retry (Windows GIF map: adding it took > 5 s;
+      Linux 150 % fullscreen size). Cause: the benchmark now also paints fog every frame, which CI's *software*
+      renderer draws ~2–3× slower (the fog raster itself is cheap: ~0.07 ms and ~1.3 tile uploads per frame), so the
+      5 s e2e benchmark ended before the test's 2 s measurement started (log: `mode=map`), and the 4K software
+      rendering starved tests running beside it. Fix: that test runs a 20 s benchmark and checks it measured during
+      it; the frame-rate tests now run in their own Playwright project (`timing`) after all other tests, one at a
+      time (`playwright.config.ts`; screenshot baselines keep their names via `snapshotPathTemplate`).
+- [x] Final push without `[skip ci]`; CI green (see handoff)
 
 ---
 

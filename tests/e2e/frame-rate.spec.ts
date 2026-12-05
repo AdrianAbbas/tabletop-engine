@@ -103,14 +103,17 @@ test('player and DM preview draw in step with the display refresh rate, and not 
 });
 
 test('only the benchmark runs uncapped', async () => {
-  // A very low cap: CI draws the 4K benchmark in software at only a few fps.
+  // CI draws the 4K benchmark (video + fog painted every frame) in software at only a few fps.
+  test.setTimeout(120_000);
+  // A very low cap, so "uncapped" is visible even at a slow frame clock.
   const BENCH_CAP_HZ = 1;
   const data = makeUserDataDir();
   const dir = mkdtempSync(join(tmpdir(), 'tabletop-bench-'));
   const { app, dm } = await launch(data.dir, {
     env: {
       TABLETOP_E2E_REFRESH_HZ: String(BENCH_CAP_HZ),
-      TABLETOP_E2E_BENCHMARK_MS: '5000',
+      // Long enough that the measurement below always falls inside the benchmark run.
+      TABLETOP_E2E_BENCHMARK_MS: '20000',
       TABLETOP_E2E_BENCHMARK_DIR: dir,
     },
   });
@@ -123,18 +126,20 @@ test('only the benchmark runs uncapped', async () => {
     await expect(out).toHaveAttribute('data-max-fps', 'uncapped');
     await expect(out).toHaveAttribute('data-loaded-maps', '1', { timeout: 30_000 });
     const b = await measure(player, out, 'data-renders', 2000);
+    const modeAfter = await out.getAttribute('data-mode');
     console.log(
-      `benchmark: mode=${await out.getAttribute('data-mode')}, ` +
+      `benchmark: mode=${modeAfter}, ` +
         `animating=${await out.getAttribute('data-animating')}, ` +
         `render errors: ${(await out.getAttribute('data-render-errors')) || 'none'}`,
     );
     console.log(
       `benchmark: ${b.drawnPerS.toFixed(1)} fps (frame clock ${b.rafPerS.toFixed(1)} Hz)`,
     );
+    expect(modeAfter, 'the benchmark ended before the measurement did').toBe('benchmark');
     // Every animation frame is drawn (CI renders 4K in software, so the clock itself is slow).
     expect(b.drawn).toBeGreaterThan(maxFrames(BENCH_CAP_HZ, b.seconds));
     expect(b.drawnPerS).toBeGreaterThanOrEqual(b.rafPerS * 0.7);
-    await expect(dm.getByTestId('benchmark-result')).toContainText('Median', { timeout: 45_000 });
+    await expect(dm.getByTestId('benchmark-result')).toContainText('Median', { timeout: 90_000 });
     // Back to normal: capped again.
     await expect(out).toHaveAttribute('data-mode', 'map');
     await expect(out).toHaveAttribute('data-max-fps', String(BENCH_CAP_HZ));

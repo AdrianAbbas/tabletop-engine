@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +34,30 @@ async function addMap(app: ElectronApplication, dm: Page, file: string, name = f
   });
 }
 
+/** Like Task Manager's "End task": the whole process tree at once, no chance to save. */
+async function killHard(app: ElectronApplication) {
+  const pid = app.process().pid!;
+  const closed = app.waitForEvent('close').catch(() => {});
+  if (process.platform === 'win32') execSync(`taskkill /F /T /PID ${pid}`, { stdio: 'ignore' });
+  else app.process().kill('SIGKILL');
+  await closed;
+}
+
+/**
+ * A killed app's helper processes can live on for a moment and still hold the
+ * single-instance lock (the new app then quits at once): try again shortly.
+ */
+async function relaunchAfterKill(dir: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await launch(dir);
+    } catch (e) {
+      if (attempt >= 5) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}
+
 const scenes = (dm: Page) => dm.getByTestId('scene-list').locator('.scene-button');
 const activeScene = (dm: Page) => dm.locator('.scene-button[aria-current="true"]');
 
@@ -55,11 +80,10 @@ test('a killed app loses nothing: edits come back on the next launch', async () 
 
     // Kill it hard well inside the 2 s autosave pause: only the journal has these edits.
     await dm.waitForTimeout(300);
-    app.process().kill('SIGKILL');
-    await app.waitForEvent('close').catch(() => {});
+    await killHard(app);
     rmSync(original);
 
-    ({ app, dm } = await launch(data.dir));
+    ({ app, dm } = await relaunchAfterKill(data.dir));
     try {
       await expect(dm.getByTestId('campaign-name')).toHaveText('My campaign');
       await expect(dm.getByTestId('recovery-banner')).toBeVisible();

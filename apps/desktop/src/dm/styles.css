@@ -520,3 +520,136 @@ kbd {
 .mini-corner.selected text {
   fill: #000;
 }
+
+/* Campaign bar and scenes (roadmap 1.6). */
+.dm-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.campaign-bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.campaign-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.campaign-name {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--accent);
+  margin-right: 0.5rem;
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.campaign-popup,
+.confirm {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 40rem;
+}
+
+.confirm {
+  border-color: var(--danger);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.recent-list,
+.scene-tree,
+.scene-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.recent-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.recent-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-tree ul {
+  padding-left: 1rem;
+}
+
+.scene-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.scene-button {
+  flex: 1;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+}
+
+.scene-row.active .scene-button {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.folder-name {
+  flex: 1;
+  color: var(--muted);
+}
+
+.folder-empty {
+  padding-left: 1rem;
+}
+
+button.small {
+  padding: 0.1rem 0.4rem;
+  font-size: 0.8rem;
+}
+
+.scene-actions {
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.badge-danger {
+  background: var(--danger);
+}

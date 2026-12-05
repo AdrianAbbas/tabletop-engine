@@ -1,4 +1,12 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +17,13 @@ const fx = (name: string) =>
   fileURLToPath(new URL(`../../../../fixtures/maps/${name}`, import.meta.url));
 
 let dir: string;
+let assetsDir: string;
 let store: AssetStore;
-beforeEach(async () => {
+beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'assets-'));
-  store = new AssetStore(join(dir, 'session-assets'), { 'bench.mp4': fx('quadrants-h264.mp4') });
-  await store.init();
+  assetsDir = join(dir, 'My campaign', 'assets');
+  store = new AssetStore({ 'bench.mp4': fx('quadrants-h264.mp4') });
+  store.setCampaignAssetsDir(assetsDir);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -33,9 +43,12 @@ describe('parseRange', () => {
 });
 
 describe('AssetStore', () => {
-  it('imports under a random name; the original name stays with the DM', async () => {
+  it('copies into the campaign as <sha256>.<ext>; the original name stays with the DM', async () => {
     const a = await store.importFile(fx('quadrants.png'));
-    expect(a.asset).toMatch(/^[0-9a-f-]{36}\.png$/);
+    const sha = createHash('sha256')
+      .update(readFileSync(fx('quadrants.png')))
+      .digest('hex');
+    expect(a.asset).toBe(`${sha}.png`);
     expect(a.asset).not.toContain('quadrants');
     expect(a).toMatchObject({
       fileName: 'quadrants.png',
@@ -43,7 +56,7 @@ describe('AssetStore', () => {
       codec: null,
       warnings: [],
     });
-    expect(readdirSync(store.dir)).toEqual([a.asset]);
+    expect(readdirSync(assetsDir)).toEqual([a.asset]);
   });
 
   it('GIFs are image maps; videos get their codec checked', async () => {
@@ -60,7 +73,7 @@ describe('AssetStore', () => {
       expect(a.warnings[0]).toMatch(/AV1/);
       expect(a.warnings[0]).toMatch(/RTX 2060/);
       expect(a.warnings[0]).toMatch(/H\.264.*VP9/);
-      expect(readdirSync(store.dir)).toContain(a.asset); // still imported
+      expect(readdirSync(assetsDir)).toContain(a.asset); // still imported
     }
   });
 
@@ -70,10 +83,20 @@ describe('AssetStore', () => {
     await expect(store.importFile(p)).rejects.toThrow(/not a supported map file/);
   });
 
-  it('a new session starts empty', async () => {
-    await store.importFile(fx('quadrants.png'));
-    await new AssetStore(store.dir).init();
-    expect(readdirSync(store.dir)).toEqual([]);
+  it('the same file imported twice is stored once; the copy survives the original being deleted', async () => {
+    const src = join(dir, 'my map.png');
+    copyFileSync(fx('quadrants.png'), src);
+    const a = await store.importFile(src);
+    const b = await store.importFile(src);
+    expect(b.asset).toBe(a.asset);
+    expect(readdirSync(assetsDir)).toEqual([a.asset]);
+    rmSync(src);
+    expect(store.serve(assetUrl(a.asset), 'GET', null).status).toBe(200);
+  });
+
+  it('needs an open campaign', async () => {
+    store.setCampaignAssetsDir(null);
+    await expect(store.importFile(fx('quadrants.png'))).rejects.toThrow(/open a campaign/);
   });
 
   it('serves whole files and byte ranges with CORS', async () => {
@@ -91,10 +114,13 @@ describe('AssetStore', () => {
   });
 
   it('serves nothing outside the store', () => {
-    expect(store.serve('tabletop-asset://session/..%2F..%2Fsecret.png', 'GET', null).status).toBe(
+    expect(store.serve('tabletop-asset://campaign/..%2F..%2Fsecret.png', 'GET', null).status).toBe(
       404,
     );
-    expect(store.serve('tabletop-asset://session/quadrants.png', 'GET', null).status).toBe(404);
+    expect(store.serve('tabletop-asset://campaign/quadrants.png', 'GET', null).status).toBe(404);
+    expect(store.serve(`tabletop-asset://session/${'a'.repeat(64)}.png`, 'GET', null).status).toBe(
+      404,
+    );
     expect(store.serve('tabletop-asset://elsewhere/x.png', 'GET', null).status).toBe(404);
     expect(store.serve(assetUrl('bench.mp4', 'builtin'), 'GET', null).status).toBe(200);
     expect(store.serve(assetUrl('other.mp4', 'builtin'), 'GET', null).status).toBe(404);

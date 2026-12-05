@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   app,
@@ -10,6 +11,8 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron';
 import { createCampaignState, NameSchema, OutputGeometrySchema } from '@tabletop/core';
+import { CampaignManager } from './storage/campaign-manager';
+import { zipKind } from './storage/campaign-zip';
 import { z } from 'zod';
 import type {
   BenchmarkMeasurement,
@@ -43,7 +46,11 @@ const isDev = !app.isPackaged && !!process.env['ELECTRON_RENDERER_URL'];
 
 // Lets the e2e tests use a throw-away settings folder.
 const userDataOverride = process.env['TABLETOP_USER_DATA'];
-if (userDataOverride) app.setPath('userData', userDataOverride);
+if (userDataOverride) {
+  app.setPath('userData', userDataOverride);
+  // Tests never write campaigns into the real Documents folder.
+  app.setPath('documents', join(userDataOverride, 'Documents'));
+}
 // E2E only (ignored in the packaged app): CI machines have one screen, so let
 // the fullscreen-size test put the player window on the DM's display.
 const allowDmDisplay = !app.isPackaged && process.env['TABLETOP_E2E_ALLOW_DM_DISPLAY'] === '1';
@@ -158,23 +165,38 @@ function toMapImport(a: ImportedAsset): MapImport {
 }
 
 async function start(): Promise<void> {
-  const assets = new AssetStore(join(app.getPath('userData'), 'session-assets'), {
+  const assets = new AssetStore({
     [BENCHMARK_VIDEO]: join(resourcesDir, 'benchmark', BENCHMARK_VIDEO),
   });
-  await assets.init();
+  // Before 1.6, imports went to a temporary folder (cleared every launch); it is no longer used.
+  rmSync(join(app.getPath('userData'), 'session-assets'), { recursive: true, force: true });
   protocol.handle(ASSET_SCHEME, (req) =>
     assets.serve(req.url, req.method, req.headers.get('range')),
   );
 
-  // No storage yet (roadmap 1.6): every launch starts with an empty campaign.
-  const engine = new Engine(createCampaignState({ id: 'unsaved', name: 'Untitled campaign' }));
+  // Empty until the campaign manager has opened the last campaign (or made a first one).
+  const engine = new Engine(createCampaignState({ id: 'loading', name: 'Loading…' }));
   const dm = createDmWindow();
   const settingsFile = settingsPath(app.getPath('userData'));
   const calibrations = new CalibrationStore(fileIo(calibrationPath(app.getPath('userData'))));
 
-  const sendToDm = (channel: 'engine:snapshot' | 'displays:state', data: unknown) => {
+  const sendToDm = (
+    channel: 'engine:snapshot' | 'displays:state' | 'campaign:info',
+    data: unknown,
+  ) => {
     if (!dm.isDestroyed()) dm.webContents.send(channel, data);
   };
+
+  const campaigns = new CampaignManager({
+    engine,
+    assets,
+    recentsFile: join(app.getPath('userData'), 'campaigns.json'),
+    campaignsRoot: join(app.getPath('documents'), 'Tabletop Engine', 'Campaigns'),
+    onInfo: (info) => sendToDm('campaign:info', info),
+  });
+  const campaignStarted = campaigns.start().catch((e: unknown) => {
+    console.error('could not open or create a campaign', e);
+  });
 
   const displays = new DisplayManager({
     screen: screenAdapter(),
@@ -207,7 +229,19 @@ async function start(): Promise<void> {
     calibrations,
   });
 
-  engine.onDmSnapshot((s) => sendToDm('engine:snapshot', s));
+  // Player preload list (ADR 0013): sent only when it changes.
+  let lastPreload = '';
+  const sendPreload = () => {
+    const list = engine.playerPreload();
+    const key = JSON.stringify(list);
+    if (key === lastPreload) return;
+    lastPreload = key;
+    displays.sendToPlayer('player:preload', list);
+  };
+  engine.onDmSnapshot((s) => {
+    sendToDm('engine:snapshot', s);
+    sendPreload();
+  });
   engine.onPlayerPayload((p) => displays.sendToPlayer('player:payload', p));
 
   // --- IPC: every handler checks which window is calling. ---
@@ -221,7 +255,10 @@ async function start(): Promise<void> {
       fromDm(e);
       return fn(...args);
     });
-  handleDm('engine:getSnapshot', () => engine.snapshot());
+  handleDm('engine:getSnapshot', async () => {
+    await campaignStarted;
+    return engine.snapshot();
+  });
   handleDm('engine:execute', (cmd) => engine.execute(cmd));
   handleDm('engine:undo', () => engine.undo());
   handleDm('engine:redo', () => engine.redo());
@@ -334,6 +371,113 @@ async function start(): Promise<void> {
     return displays.getState();
   });
 
+  // --- Campaigns (roadmap 1.6).
+  const zipFilter = [{ name: 'Tabletop Engine zip', extensions: ['zip'] }];
+  const safeFileName = (name: string) =>
+    // eslint-disable-next-line no-control-regex -- control characters are invalid in file names
+    name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').trim() || 'export';
+  handleDm('campaign:getInfo', async () => {
+    await campaignStarted;
+    return campaigns.info();
+  });
+  handleDm('campaign:create', (name, parentDir) => {
+    const n = NameSchema.parse(name);
+    if (parentDir !== null && typeof parentDir !== 'string') throw new Error('bad folder');
+    return campaigns.create(n, parentDir);
+  });
+  handleDm('campaign:chooseParentFolder', async () => {
+    const r = await dialog.showOpenDialog(dm, {
+      title: 'Where should the new campaign go?',
+      defaultPath: campaigns.campaignsRoot,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
+  handleDm('campaign:open', async (dir) => {
+    if (typeof dir === 'string') {
+      // Only folders from the recent list can be opened without the dialog.
+      if (!campaigns.isRecent(dir)) throw new Error('not a recent campaign');
+      return campaigns.open(dir);
+    }
+    const r = await dialog.showOpenDialog(dm, {
+      title: 'Open campaign (choose its folder)',
+      defaultPath: campaigns.campaignsRoot,
+      properties: ['openDirectory'],
+    });
+    const picked = r.canceled ? null : (r.filePaths[0] ?? null);
+    return picked ? campaigns.open(picked) : campaigns.info();
+  });
+  const saveZip = async (title: string, name: string) => {
+    const r = await dialog.showSaveDialog(dm, {
+      title,
+      defaultPath: join(app.getPath('documents'), `${safeFileName(name)}.zip`),
+      filters: zipFilter,
+    });
+    return r.canceled ? null : (r.filePath ?? null);
+  };
+  const openZip = async (title: string) => {
+    const r = await dialog.showOpenDialog(dm, {
+      title,
+      defaultPath: app.getPath('documents'),
+      properties: ['openFile'],
+      filters: zipFilter,
+    });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  };
+  handleDm('campaign:exportZip', async () => {
+    const file = await saveZip('Export campaign', engine.state.campaign.name);
+    if (!file) return null;
+    return { file, ...(await campaigns.exportCampaign(file)) };
+  });
+  handleDm('campaign:importZip', async () => {
+    const file = await openZip('Import campaign (.zip)');
+    if (!file) return null;
+    if ((await zipKind(file)) === 'scene') {
+      throw new Error('That zip is a single scene: use "Import scene…" in the Scenes panel.');
+    }
+    return campaigns.importCampaign(file);
+  });
+  handleDm('campaign:exportScene', async (sceneId) => {
+    if (typeof sceneId !== 'string') throw new Error('bad scene id');
+    const scene = engine.state.scenes[sceneId];
+    if (!scene) throw new Error('no such scene');
+    const file = await saveZip('Export scene', scene.name);
+    if (!file) return null;
+    return { file, ...(await campaigns.exportScene(sceneId, file)) };
+  });
+  handleDm('campaign:importScene', async () => {
+    const file = await openZip('Import scene (.zip)');
+    if (!file) return null;
+    if ((await zipKind(file)) === 'campaign') {
+      throw new Error('That zip is a whole campaign: use "Import campaign…" at the top.');
+    }
+    const scene = await campaigns.readSceneZip(file);
+    engine.execute({
+      type: 'batch',
+      label: 'Import scene',
+      commands: [
+        { type: 'scene.create', scene },
+        { type: 'scene.setActive', sceneId: scene.id },
+      ],
+    });
+    return scene.id;
+  });
+  handleDm('campaign:dismissRecovery', () => campaigns.dismissRecovery());
+
+  // Save before quitting (the journal already holds every change; this writes the files).
+  let saved = false;
+  app.on('before-quit', (e) => {
+    if (saved) return;
+    e.preventDefault();
+    void campaigns
+      .close()
+      .catch((err: unknown) => console.error('could not save on quit', err))
+      .finally(() => {
+        saved = true;
+        app.quit();
+      });
+  });
+
   handleDm('benchmark:showFile', (file) => {
     if (typeof file === 'string') shell.showItemInFolder(file);
   });
@@ -370,7 +514,11 @@ async function start(): Promise<void> {
   const playerHello: PlayerInvokeChannel = 'player:hello';
   ipcMain.handle(playerHello, (e): PlayerHello => {
     if (!displays.isPlayerSender(e.sender.id)) throw new Error('not the player window');
-    return { payload: engine.playerPayload, outputInfo: displays.outputInfo() };
+    return {
+      payload: engine.playerPayload,
+      outputInfo: displays.outputInfo(),
+      preload: engine.playerPreload(),
+    };
   });
 
   const playerMeasured: PlayerSendChannel = 'player:measured';
@@ -394,6 +542,11 @@ async function start(): Promise<void> {
   dm.webContents.once('did-finish-load', () => displays.start());
 }
 
-void app.whenReady().then(start);
+// One app at a time: two would write to the same campaign.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  void app.whenReady().then(start);
+}
 
 app.on('window-all-closed', () => app.quit());

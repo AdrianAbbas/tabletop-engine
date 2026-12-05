@@ -116,3 +116,20 @@ describe('versioned documents', () => {
     expect(() => parseSceneDocument({ schemaVersion: 1, id: 's' })).toThrow();
   });
 });
+
+describe('migration v1 → v2 (step 1.6: scene folders)', () => {
+  it('adds folders to a campaign and folderId to a scene', () => {
+    const v1Campaign = {
+      schemaVersion: 1,
+      id: 'c',
+      name: 'Old',
+      sceneIds: ['s'],
+      activeSceneId: 's',
+    };
+    expect(parseCampaignDocument(v1Campaign)).toMatchObject({ schemaVersion: 2, folders: [] });
+    const v1Scene: Record<string, unknown> = { ...createScene({ id: 's', name: 'S' }) };
+    delete v1Scene['folderId'];
+    const scene = parseSceneDocument({ ...v1Scene, schemaVersion: 1 });
+    expect(scene).toMatchObject({ schemaVersion: 2, folderId: null, name: 'S' });
+  });
+});

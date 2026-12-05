@@ -68,6 +68,8 @@ export interface TableRendererOptions {
    * Default 60.
    */
   maxFps?: number | null;
+  /** Called when a scene switch is over: every new map is on screen (diagnostics and tests). */
+  onSwitch?(stats: SwitchStats): void;
   /** Called after each drawn frame (diagnostics and tests). */
   onFrame?(renders: number): void;
   /** How fog looks: opaque for players (default), semi-transparent for the DM. */
@@ -77,6 +79,23 @@ export interface TableRendererOptions {
   height: number;
   resolution: number;
 }
+
+/** A map file to load ahead of time (roadmap 1.6 preloading). */
+export interface PreloadMedia {
+  asset: string;
+  loop: boolean;
+}
+
+/** How the last scene switch went: time until every map was on screen. */
+export interface SwitchStats {
+  ms: number;
+  /** Maps that had to be loaded from disk (0 = everything was preloaded). */
+  freshLoads: number;
+}
+
+/** Map media kept loaded but off screen: few, because big maps use a lot of video memory. */
+export const MAX_CACHED_MAPS = 6;
+export const MAX_CACHED_VIDEOS = 2;
 
 export interface VideoQuality {
   widthPx: number;
@@ -103,6 +122,10 @@ export interface RendererStats {
   lastRenderError: string | null;
   /** Fog raster tiles in use. */
   fogTiles: number;
+  /** Loaded map media kept off screen for a quick switch. */
+  cachedMaps: number;
+  /** The last scene switch (null until one finished). */
+  lastSwitch: SwitchStats | null;
 }
 
 const LAYER_ORDER: LayerId[] = ['background', 'map', 'foreground'];
@@ -120,19 +143,66 @@ class MapNode {
   #animated = false;
   loaded = false;
 
+  /** Load or playback error (kept so a cached node can report it once shown). */
+  error: string | null = null;
+  #paused: boolean;
+  #gif: GifSprite | null = null;
+
   constructor(
     map: PublishedMap,
     private readonly url: string,
-    private readonly onError: (message: string) => void,
-    private readonly onLoaded: () => void,
-    /** Something visible changed (e.g. the loop switched video copies). */
-    private readonly onChanged: () => void,
+    private readonly events: {
+      error(node: MapNode, message: string): void;
+      loaded(node: MapNode): void;
+      /** Something visible changed (e.g. the loop switched video copies). */
+      changed(): void;
+    },
+    /** Off screen (preloading): load, but don't play. */
+    paused = false,
   ) {
     this.#map = map;
+    this.#paused = paused;
     this.update(map);
     void this.#load().catch((e: unknown) => {
-      if (!this.#destroyed) this.onError(e instanceof Error ? e.message : String(e));
+      if (this.#destroyed) return;
+      this.error = e instanceof Error ? e.message : String(e);
+      this.events.error(this, this.error);
     });
+  }
+
+  get id(): string {
+    return this.#map.id;
+  }
+
+  get key(): string {
+    return mediaKey(this.#map);
+  }
+
+  get isVideo(): boolean {
+    return mapFileKind(this.#map.asset) === 'video';
+  }
+
+  /** The textures to upload to the GPU ahead of the first frame. */
+  get textures(): readonly Texture[] {
+    return this.#textures;
+  }
+
+  /** Stops playback while off screen. */
+  pause(): void {
+    if (this.#paused) return;
+    this.#paused = true;
+    this.#loop?.stop();
+    for (const v of this.#videos) v.pause();
+    this.#gif?.stop();
+  }
+
+  resume(): void {
+    if (!this.#paused) return;
+    this.#paused = false;
+    if (!this.loaded) return; // starts when loading finishes
+    if (this.#loop) this.#loop.start();
+    else void this.#videos[0]?.play().catch(() => {});
+    this.#gif?.play();
   }
 
   get asset(): string {
@@ -192,7 +262,7 @@ class MapNode {
     if (this.#destroyed || !this.#sprite) return;
     this.#sprite.texture = texture;
     this.#applySize();
-    this.onChanged();
+    this.events.changed();
   }
 
   async #load(): Promise<void> {
@@ -203,7 +273,8 @@ class MapNode {
     else throw new Error(`unsupported map file: ${this.#map.asset}`);
     if (this.#destroyed) return;
     this.loaded = true;
-    this.onLoaded();
+    if (this.#paused) this.#gif?.stop();
+    this.events.loaded(this);
   }
 
   async #loadImage(): Promise<void> {
@@ -227,7 +298,8 @@ class MapNode {
       return;
     }
     this.#animated = true;
-    this.#setSprite(new GifSprite({ source, autoPlay: true, loop: true }));
+    this.#gif = new GifSprite({ source, autoPlay: true, loop: true });
+    this.#setSprite(this.#gif);
   }
 
   async #loadVideo(): Promise<void> {
@@ -248,8 +320,8 @@ class MapNode {
     this.#setSprite(new Sprite(textures.get(first)!));
     if (this.#map.loop) {
       this.#loop = new SeamlessLoop([first, this.#videos[1]!], (v) => this.#show(textures.get(v)!));
-      this.#loop.start();
-    } else {
+      if (!this.#paused) this.#loop.start();
+    } else if (!this.#paused) {
       void first.play().catch(() => {});
     }
   }
@@ -267,6 +339,27 @@ class MapNode {
     this.#videos = [];
     this.#textures = [];
   }
+}
+
+/** Two maps can share loaded media when they show the same file with the same loop setting. */
+function mediaKey(m: { asset: string; loop: boolean }): string {
+  return `${m.loop ? 'loop' : 'once'}:${m.asset}`;
+}
+
+/** Placement for a map loaded ahead of time (replaced when it's shown). */
+function preloadPlacement(m: PreloadMedia): PublishedMap {
+  return {
+    id: `preload:${mediaKey(m)}`,
+    layer: 'map',
+    media: mapFileKind(m.asset) === 'video' ? 'video' : 'image',
+    asset: m.asset,
+    centerMm: { x: 0, y: 0 },
+    widthMm: 1,
+    heightMm: 1,
+    rotationDeg: 0,
+    opacity: 1,
+    loop: m.loop,
+  };
 }
 
 function createVideo(url: string): HTMLVideoElement {
@@ -335,12 +428,18 @@ export class TableRenderer {
   readonly #tools = new Graphics();
   #toolSpec: ToolOverlay | null = null;
   readonly #overlay = new Container({ label: 'calibration-overlay' });
+  /** Maps on screen, by map id. */
   readonly #nodes = new Map<string, MapNode>();
+  /** Loaded media off screen, least recently used first. */
+  #cache: MapNode[] = [];
+  /** Media keys asked for by the latest `preload()` (kept over older cache entries). */
+  #preloadKeys = new Set<string>();
+  #switch: { startedAt: number; freshLoads: number } | null = null;
+  #lastSwitch: SwitchStats | null = null;
   #scene: RenderScene | null = null;
   #view: View = DEFAULT_VIEW;
   #size = { width: 0, height: 0 };
   #resolution: number;
-  #loadedCount = 0;
   #mirror = false;
   /** Warp corners as fractions of the output (null = no warp). */
   #warp: Quad | null = null;
@@ -390,6 +489,7 @@ export class TableRenderer {
         this.app.renderer.render({ container: this.#flat, target: this.#warpTarget, clear: true });
       }
       this.app.render();
+      this.#finishSwitch();
       this.#opts.onFrame?.(this.#pacer.renders);
       return true;
     } catch (e) {
@@ -462,8 +562,10 @@ export class TableRenderer {
       if (q) videoQuality[id] = q;
     }
     const p = this.#pacer.state;
+    let loadedMaps = 0;
+    for (const n of this.#nodes.values()) if (n.loaded) loadedMaps++;
     return {
-      loadedMaps: this.#loadedCount,
+      loadedMaps,
       videoLoops,
       videoQuality,
       renders: p.renders,
@@ -472,6 +574,8 @@ export class TableRenderer {
       renderErrors: this.#renderErrors,
       lastRenderError: this.#lastRenderError,
       fogTiles: this.#fog.tileCount,
+      cachedMaps: this.#cache.length,
+      lastSwitch: this.#lastSwitch ? { ...this.#lastSwitch } : null,
     };
   }
 
@@ -551,17 +655,18 @@ export class TableRenderer {
   setScene(scene: RenderScene | null): void {
     this.#scene = scene;
     this.#drawBackground();
-    const wanted = new Set(scene?.maps.map((m) => m.id) ?? []);
+    const byId = new Map(scene?.maps.map((m) => [m.id, m]) ?? []);
     for (const [id, node] of this.#nodes) {
-      const m = scene?.maps.find((x) => x.id === id);
-      // A new asset or loop setting means new media: rebuild the node.
-      if (!wanted.has(id) || !m || m.asset !== node.asset || m.loop !== node.loop) {
-        if (node.loaded) this.#loadedCount--;
-        node.destroy();
+      const m = byId.get(id);
+      // Gone, or new media (asset or loop setting): take it off screen, keep it loaded.
+      if (!m || mediaKey(m) !== node.key) {
         this.#nodes.delete(id);
+        this.#park(node);
       }
     }
     for (const id of LAYER_ORDER) this.#layers[id].removeChildren();
+    let added = 0;
+    let freshLoads = 0;
     if (scene) {
       for (const id of LAYER_ORDER) {
         const layer = this.#layers[id];
@@ -570,26 +675,124 @@ export class TableRenderer {
       }
       for (const m of scene.maps) {
         let node = this.#nodes.get(m.id);
-        if (node) node.update(m);
-        else {
-          node = new MapNode(
-            m,
-            this.#opts.assetUrl(m.asset),
-            (msg) => this.#opts.onMapError?.(m.id, msg),
-            () => {
-              this.#loadedCount++;
-              this.#updateAnimating();
-            },
-            () => this.#pacer.invalidate(),
-          );
+        if (!node) {
+          added++;
+          node = this.#takeCached(m) ?? undefined;
+          if (node) {
+            node.update(m);
+            node.resume();
+            if (node.error) this.#opts.onMapError?.(m.id, node.error);
+          } else {
+            freshLoads++;
+            node = this.#createNode(m, false);
+          }
           this.#nodes.set(m.id, node);
-        }
+        } else node.update(m);
         this.#layers[m.layer].addChild(node.display);
       }
     }
+    if (added > 0) this.#switch = { startedAt: performance.now(), freshLoads };
+    this.#trimCache();
     this.#drawGrid();
     this.#fog.setFog(scene?.fog ?? null);
     this.#updateAnimating();
+  }
+
+  /**
+   * Loads map files ahead of time, off screen (e.g. the next scene), so
+   * switching to a scene that shows them takes no loading. Replaces the
+   * previous preload list; the cache stays small (`MAX_CACHED_MAPS`).
+   */
+  preload(media: PreloadMedia[]): void {
+    this.#preloadKeys = new Set(media.map(mediaKey));
+    const have = new Set([...this.#nodes.values(), ...this.#cache].map((n) => n.key));
+    for (const m of media) {
+      const key = mediaKey(m);
+      if (have.has(key)) {
+        // Recently wanted again: move it to the end (least likely to be dropped).
+        const i = this.#cache.findIndex((n) => n.key === key);
+        if (i >= 0) this.#cache.push(...this.#cache.splice(i, 1));
+        continue;
+      }
+      have.add(key);
+      this.#cache.push(this.#createNode(preloadPlacement(m), true));
+    }
+    this.#trimCache();
+  }
+
+  #createNode(m: PublishedMap, offScreen: boolean): MapNode {
+    return new MapNode(
+      m,
+      this.#opts.assetUrl(m.asset),
+      {
+        error: (node, msg) => {
+          if (this.#nodes.get(node.id) === node) this.#opts.onMapError?.(node.id, msg);
+          this.#pacer.invalidate();
+        },
+        loaded: (node) => {
+          this.#upload(node);
+          if (this.#nodes.get(node.id) === node) this.#updateAnimating();
+        },
+        changed: () => this.#pacer.invalidate(),
+      },
+      offScreen,
+    );
+  }
+
+  /** Sends a loaded image to the GPU now, so the frame that first shows it doesn't wait for that. */
+  #upload(node: MapNode): void {
+    const textures = this.app.renderer.texture as unknown as {
+      initSource?(source: Texture['source']): void;
+    };
+    for (const t of node.textures) {
+      try {
+        textures.initSource?.(t.source);
+      } catch {
+        // Uploaded on first draw instead.
+      }
+    }
+  }
+
+  #park(node: MapNode): void {
+    node.pause();
+    node.display.removeFromParent();
+    this.#cache.push(node);
+  }
+
+  #takeCached(m: PublishedMap): MapNode | null {
+    const key = mediaKey(m);
+    for (let i = this.#cache.length - 1; i >= 0; i--) {
+      if (this.#cache[i]!.key === key) return this.#cache.splice(i, 1)[0]!;
+    }
+    return null;
+  }
+
+  /** Drops the least recently used cached media beyond the limits (preload targets last). */
+  #trimCache(): void {
+    const over = () =>
+      this.#cache.length > MAX_CACHED_MAPS ||
+      this.#cache.filter((n) => n.isVideo).length > MAX_CACHED_VIDEOS;
+    while (over()) {
+      const videosOver = this.#cache.filter((n) => n.isVideo).length > MAX_CACHED_VIDEOS;
+      const candidates = this.#cache.filter((n) => !videosOver || n.isVideo);
+      const victim =
+        candidates.find((n) => !this.#preloadKeys.has(n.key)) ?? candidates[0] ?? this.#cache[0]!;
+      this.#cache.splice(this.#cache.indexOf(victim), 1);
+      victim.destroy();
+    }
+  }
+
+  /** After a drawn frame: the switch is over once every map on screen is loaded (or failed). */
+  #finishSwitch(): void {
+    const sw = this.#switch;
+    if (!sw) return;
+    for (const n of this.#nodes.values()) if (!n.loaded && n.error === null) return;
+    this.#switch = null;
+    this.#lastSwitch = {
+      ms: Math.round((performance.now() - sw.startedAt) * 10) / 10,
+      freshLoads: sw.freshLoads,
+    };
+    this.#opts.onSwitch?.(this.#lastSwitch);
   }
 
   /**
@@ -892,7 +1095,9 @@ export class TableRenderer {
     this.#destroyed = true;
     cancelAnimationFrame(this.#raf);
     for (const n of this.#nodes.values()) n.destroy();
+    for (const n of this.#cache) n.destroy();
     this.#nodes.clear();
+    this.#cache = [];
     this.#warpMesh?.destroy();
     this.#warpTarget?.destroy(true);
     this.#fog.destroy();

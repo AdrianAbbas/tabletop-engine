@@ -113,6 +113,22 @@ describe('scene.delete', () => {
   });
 });
 
+describe('scene.duplicate', () => {
+  it('copies a scene under a new id right after the original, round-trips', () => {
+    const state = makeState();
+    const after = roundTrip(
+      state,
+      cmd({ type: 'scene.duplicate', sceneId: 's1', newId: 's1b', name: 'Copy' }),
+    );
+    expect(after.campaign.sceneIds.indexOf('s1b')).toBe(after.campaign.sceneIds.indexOf('s1') + 1);
+    expect(after.scenes.s1b).toEqual({ ...state.scenes.s1, id: 's1b', name: 'Copy' });
+  });
+  it('rejects an unknown scene or a taken id', () => {
+    rejects(makeState(), { type: 'scene.duplicate', sceneId: 'x', newId: 'y', name: 'Y' });
+    rejects(makeState(), { type: 'scene.duplicate', sceneId: 's1', newId: 's2', name: 'Y' });
+  });
+});
+
 describe('scene.update', () => {
   it('changes name, DM notes and background colour, round-trips', () => {
     const after = roundTrip(
@@ -603,6 +619,93 @@ describe('History', () => {
   });
 });
 
+describe('scene.setFolder', () => {
+  const withFolder = () => {
+    const s = makeState();
+    s.campaign.folders = [{ id: 'f1', name: 'Act 1' }];
+    return s;
+  };
+  it('moves a scene into a folder and out again, round-trips', () => {
+    const into = roundTrip(
+      withFolder(),
+      cmd({ type: 'scene.setFolder', sceneId: 's2', folderId: 'f1' }),
+    );
+    expect(into.scenes['s2']?.folderId).toBe('f1');
+    const out = roundTrip(into, cmd({ type: 'scene.setFolder', sceneId: 's2', folderId: null }));
+    expect(out.scenes['s2']?.folderId).toBe(null);
+  });
+  it('rejects an unknown folder or scene', () => {
+    rejects(
+      withFolder(),
+      { type: 'scene.setFolder', sceneId: 's2', folderId: 'nope' },
+      /unknown folder/,
+    );
+    rejects(
+      withFolder(),
+      { type: 'scene.setFolder', sceneId: 'x', folderId: 'f1' },
+      /unknown scene/,
+    );
+  });
+  it('scene.create rejects a scene in an unknown folder', () => {
+    const scene = { ...createScene({ id: 's9', name: 'X' }), folderId: 'nope' };
+    rejects(withFolder(), { type: 'scene.create', scene }, /unknown folder/);
+  });
+});
+
+describe('folder.create / folder.update / folder.delete', () => {
+  it('creates folders (end or index), round-trips', () => {
+    const a = roundTrip(
+      makeState(),
+      cmd({ type: 'folder.create', folder: { id: 'f1', name: 'Act 1' } }),
+    );
+    const b = roundTrip(
+      a,
+      cmd({ type: 'folder.create', folder: { id: 'f0', name: 'Prologue' }, index: 0 }),
+    );
+    expect(b.campaign.folders.map((f) => f.id)).toEqual(['f0', 'f1']);
+    rejects(b, { type: 'folder.create', folder: { id: 'f1', name: 'Again' } }, /already exists/);
+    rejects(
+      b,
+      { type: 'folder.create', folder: { id: 'f2', name: 'X' }, index: 5 },
+      /out of range/,
+    );
+  });
+  it('renames a folder, round-trips', () => {
+    const s = makeState();
+    s.campaign.folders = [{ id: 'f1', name: 'Act 1' }];
+    const after = roundTrip(
+      s,
+      cmd({ type: 'folder.update', folderId: 'f1', patch: { name: 'Act One' } }),
+    );
+    expect(after.campaign.folders[0]?.name).toBe('Act One');
+    rejects(s, { type: 'folder.update', folderId: 'f1', patch: {} });
+    rejects(s, { type: 'folder.update', folderId: 'nope', patch: { name: 'X' } }, /unknown folder/);
+  });
+  it('deletes an empty folder (restored in place on undo); refuses one with scenes', () => {
+    const s = makeState();
+    s.campaign.folders = [
+      { id: 'f1', name: 'Act 1' },
+      { id: 'f2', name: 'Act 2' },
+    ];
+    const after = roundTrip(s, cmd({ type: 'folder.delete', folderId: 'f1' }));
+    expect(after.campaign.folders.map((f) => f.id)).toEqual(['f2']);
+    s.scenes['s2'] = { ...s.scenes['s2']!, folderId: 'f1' };
+    rejects(s, { type: 'folder.delete', folderId: 'f1' }, /still has scenes/);
+    // In a batch with moving its scenes out first, it works (and undoes as one step).
+    const batch = roundTrip(
+      s,
+      cmd({
+        type: 'batch',
+        commands: [
+          { type: 'scene.setFolder', sceneId: 's2', folderId: null },
+          { type: 'folder.delete', folderId: 'f1' },
+        ],
+      }),
+    );
+    expect(batch.campaign.folders.map((f) => f.id)).toEqual(['f2']);
+  });
+});
+
 describe('coverage', () => {
   it('every command type has a round-trip test above', () => {
     const all = new Set<string>([
@@ -610,5 +713,23 @@ describe('coverage', () => {
       'batch',
     ]);
     expect([...tested].sort()).toEqual([...all].sort());
+  });
+});
+
+describe('History onApply (autosave journal)', () => {
+  it('replaying the applied commands on the start state gives the current state', () => {
+    const start = makeState();
+    const applied: Command[] = [];
+    const h = new History(start, { onApply: (c) => applied.push(c) });
+    h.execute({ type: 'scene.update', sceneId: 's1', patch: { name: 'A' } });
+    h.execute({ type: 'fog.addOperation', sceneId: 's1', operation: makeFogOp('f9') });
+    h.undo();
+    h.execute({ type: 'scene.update', sceneId: 's2', patch: { name: 'B' } });
+    h.undo();
+    h.redo();
+    let s = start;
+    for (const c of applied) s = applyCommand(s, c).state;
+    expect(s).toEqual(h.state);
+    expect(applied).toHaveLength(6);
   });
 });

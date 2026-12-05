@@ -35,6 +35,18 @@ const api: DmApi = {
     importFile: () => invoke('maps:importFile'),
     importSample: (which) => invoke('maps:importSample', which),
   },
+  campaign: {
+    getInfo: () => invoke('campaign:getInfo'),
+    onInfo: (l) => subscribe('campaign:info', l),
+    create: (name, parentDir) => invoke('campaign:create', name, parentDir),
+    chooseParentFolder: () => invoke('campaign:chooseParentFolder'),
+    open: (dir) => invoke('campaign:open', dir),
+    exportZip: () => invoke('campaign:exportZip'),
+    importZip: () => invoke('campaign:importZip'),
+    exportScene: (id) => invoke('campaign:exportScene', id),
+    importScene: () => invoke('campaign:importScene'),
+    dismissRecovery: () => invoke('campaign:dismissRecovery'),
+  },
   benchmark: {
     run: () => invoke('benchmark:run'),
     showFile: (file) => invoke('benchmark:showFile', file),

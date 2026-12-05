@@ -10,6 +10,12 @@ interface Entry {
 export interface HistoryOptions {
   /** Maximum number of undo steps kept (oldest are dropped). Default 500. */
   limit?: number;
+  /**
+   * Called with every command that changed the state: the command itself for
+   * execute/redo, its inverse for undo. Replaying these in order on the
+   * starting state gives the current state (the autosave journal, step 1.6).
+   */
+  onApply?: (applied: Command) => void;
 }
 
 /**
@@ -22,10 +28,12 @@ export class History {
   #undo: Entry[] = [];
   #redo: Entry[] = [];
   readonly #limit: number;
+  readonly #onApply: ((applied: Command) => void) | undefined;
 
   constructor(initial: CampaignState, options: HistoryOptions = {}) {
     this.#state = initial;
     this.#limit = Math.max(1, options.limit ?? 500);
+    this.#onApply = options.onApply;
   }
 
   get state(): CampaignState {
@@ -54,6 +62,7 @@ export class History {
     this.#undo.push({ command, inverse });
     if (this.#undo.length > this.#limit) this.#undo.shift();
     this.#redo = [];
+    this.#onApply?.(command);
     return state;
   }
 
@@ -64,6 +73,7 @@ export class History {
     const { state } = applyCommand(this.#state, entry.inverse);
     this.#state = state;
     this.#redo.push(entry);
+    this.#onApply?.(entry.inverse);
     return true;
   }
 
@@ -74,6 +84,7 @@ export class History {
     const { state, inverse } = applyCommand(this.#state, entry.command);
     this.#state = state;
     this.#undo.push({ command: entry.command, inverse });
+    this.#onApply?.(entry.command);
     return true;
   }
 

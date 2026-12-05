@@ -48,6 +48,12 @@ function getScene(state: CampaignState, sceneId: string): Scene {
   return scene;
 }
 
+function getFolderIndex(state: CampaignState, folderId: string): number {
+  const index = state.campaign.folders.findIndex((f) => f.id === folderId);
+  if (index < 0) throw new CommandError(`unknown folder "${folderId}"`);
+  return index;
+}
+
 function withScene(state: CampaignState, scene: Scene): CampaignState {
   return { ...state, scenes: { ...state.scenes, [scene.id]: scene } };
 }
@@ -104,6 +110,7 @@ function applySimple(state: CampaignState, cmd: SimpleCommand): ApplyResult {
     case 'scene.create': {
       const { scene } = cmd;
       if (state.scenes[scene.id]) throw new CommandError(`scene "${scene.id}" already exists`);
+      if (scene.folderId !== null) getFolderIndex(state, scene.folderId);
       const index = checkIndex(cmd.index, state.campaign.sceneIds.length, 'scene');
       return {
         state: {
@@ -139,6 +146,24 @@ function applySimple(state: CampaignState, cmd: SimpleCommand): ApplyResult {
       };
     }
 
+    case 'scene.duplicate': {
+      const scene = getScene(state, cmd.sceneId);
+      if (state.scenes[cmd.newId]) throw new CommandError(`scene "${cmd.newId}" already exists`);
+      // States are never mutated, so the copy can share the scene's maps, fog etc.
+      const copy = { ...scene, id: cmd.newId, name: cmd.name };
+      const index = state.campaign.sceneIds.indexOf(cmd.sceneId) + 1;
+      return {
+        state: {
+          campaign: {
+            ...state.campaign,
+            sceneIds: insertAt(state.campaign.sceneIds, index, copy.id),
+          },
+          scenes: { ...state.scenes, [copy.id]: copy },
+        },
+        inverse: { type: 'scene.delete', sceneId: copy.id },
+      };
+    }
+
     case 'scene.update': {
       const scene = getScene(state, cmd.sceneId);
       const { next, previous } = patchObject(scene, cmd.patch);
@@ -169,6 +194,59 @@ function applySimple(state: CampaignState, cmd: SimpleCommand): ApplyResult {
       return {
         state: { ...state, campaign: { ...state.campaign, activeSceneId: cmd.sceneId } },
         inverse: { type: 'scene.setActive', sceneId: state.campaign.activeSceneId },
+      };
+    }
+
+    case 'scene.setFolder': {
+      const scene = getScene(state, cmd.sceneId);
+      if (cmd.folderId !== null) getFolderIndex(state, cmd.folderId);
+      return {
+        state: withScene(state, { ...scene, folderId: cmd.folderId }),
+        inverse: { type: 'scene.setFolder', sceneId: cmd.sceneId, folderId: scene.folderId },
+      };
+    }
+
+    case 'folder.create': {
+      const { folder } = cmd;
+      if (state.campaign.folders.some((f) => f.id === folder.id)) {
+        throw new CommandError(`folder "${folder.id}" already exists`);
+      }
+      const index = checkIndex(cmd.index, state.campaign.folders.length, 'folder');
+      return {
+        state: {
+          ...state,
+          campaign: { ...state.campaign, folders: insertAt(state.campaign.folders, index, folder) },
+        },
+        inverse: { type: 'folder.delete', folderId: folder.id },
+      };
+    }
+
+    case 'folder.update': {
+      const index = getFolderIndex(state, cmd.folderId);
+      const folders = [...state.campaign.folders];
+      const { next, previous } = patchObject(folders[index]!, cmd.patch);
+      folders[index] = next;
+      return {
+        state: { ...state, campaign: { ...state.campaign, folders } },
+        inverse: { type: 'folder.update', folderId: cmd.folderId, patch: previous },
+      };
+    }
+
+    case 'folder.delete': {
+      const index = getFolderIndex(state, cmd.folderId);
+      if (Object.values(state.scenes).some((s) => s.folderId === cmd.folderId)) {
+        throw new CommandError('the folder still has scenes in it');
+      }
+      const folder = state.campaign.folders[index]!;
+      return {
+        state: {
+          ...state,
+          campaign: {
+            ...state.campaign,
+            folders: state.campaign.folders.filter((f) => f.id !== cmd.folderId),
+          },
+        },
+        inverse: { type: 'folder.create', folder, index },
       };
     }
 

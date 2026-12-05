@@ -1,29 +1,31 @@
-import { randomUUID } from 'node:crypto';
-import { createReadStream, statSync } from 'node:fs';
-import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream, statSync } from 'node:fs';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { isMapFile, mapMediaOf, extensionOf } from '@tabletop/renderer/media';
 import { AV1_WARNING, detectVideoCodec, type VideoCodec } from './video-codec';
 
 /**
- * Map files imported this session (roadmap 1.3). Campaign folders with their
- * own `assets/` arrive in step 1.6; until then imports are copied into
- * `<userData>/session-assets/` under a random name and cleared on the next
- * launch. The random name is what the player payload carries, so it never
- * reveals the DM's file name, and hidden maps' files can't be guessed.
+ * Map files (roadmap 1.3, campaign assets since 1.6). An imported file is
+ * copied into the open campaign's `assets/` folder, named by its content
+ * (SHA-256 + extension), so the campaign keeps working when the original is
+ * moved or deleted, and the same file imported twice is stored once. The
+ * name is what the scene (and the player payload) carries: it reveals
+ * nothing about the DM's file name, and a hidden map's file can't be guessed.
  *
- * Served to both windows as `tabletop-asset://session/<name>` (and the
+ * Served to both windows as `tabletop-asset://campaign/<name>` (and the
  * bundled benchmark video as `tabletop-asset://builtin/<name>`), with HTTP
  * range support so videos can seek and loop. No Electron imports.
  */
 export const ASSET_SCHEME = 'tabletop-asset';
 
-const ASSET_NAME =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpe?g|webp|gif|mp4|webm)$/;
+/** A campaign asset's file name: content hash + map extension. */
+export const ASSET_NAME = /^[0-9a-f]{64}\.(png|jpe?g|webp|gif|mp4|webm)$/;
 
 export interface ImportedAsset {
-  /** Name inside the store (goes into the scene's `map.asset`). */
+  /** Name inside the campaign's assets folder (goes into the scene's `map.asset`). */
   asset: string;
   /** The original file name, for the DM (map name). */
   fileName: string;
@@ -42,23 +44,63 @@ const MIME: Record<string, string> = {
   webm: 'video/webm',
 };
 
-export function assetUrl(asset: string, host: 'session' | 'builtin' = 'session'): string {
+export function assetUrl(asset: string, host: 'campaign' | 'builtin' = 'campaign'): string {
   return `${ASSET_SCHEME}://${host}/${encodeURIComponent(asset)}`;
 }
 
+/**
+ * Copies `source` into `assetsDir` as `<sha256>.<ext>` (hashing while
+ * copying; the copy is flushed and renamed into place, so a crash never leaves
+ * a half file under a real name). Returns the name.
+ */
+export async function copyIntoAssets(source: string, assetsDir: string): Promise<string> {
+  const ext = extensionOf(basename(source));
+  await mkdir(assetsDir, { recursive: true });
+  const tmp = join(assetsDir, `.tmp-${randomUUID()}`);
+  const hash = createHash('sha256');
+  try {
+    const out = createWriteStream(tmp, { flush: true });
+    await pipeline(
+      createReadStream(source),
+      async function* (chunks: AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) {
+          hash.update(chunk);
+          yield chunk;
+        }
+      },
+      out,
+    );
+    const name = `${hash.digest('hex')}.${ext}`;
+    const target = join(assetsDir, name);
+    const existing = await stat(target).catch(() => null);
+    if (existing && existing.size === (await stat(tmp)).size) {
+      await rm(tmp, { force: true }); // already there (same content)
+    } else {
+      await rename(tmp, target);
+    }
+    return name;
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
 export class AssetStore {
+  /** The open campaign's assets folder (null = no campaign open). */
+  #campaignAssets: string | null = null;
+
   constructor(
-    readonly dir: string,
     /** Read-only files shipped with the app (benchmark video), by name. */
     readonly builtins: Record<string, string> = {},
   ) {}
 
-  /** Creates the folder and removes the previous session's files. */
-  async init(): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
-    for (const f of await readdir(this.dir)) {
-      if (ASSET_NAME.test(f)) await rm(join(this.dir, f), { force: true });
-    }
+  get campaignAssetsDir(): string | null {
+    return this.#campaignAssets;
+  }
+
+  /** Called when a campaign is opened (or closed: null). */
+  setCampaignAssetsDir(dir: string | null): void {
+    this.#campaignAssets = dir;
   }
 
   async importFile(source: string): Promise<ImportedAsset> {
@@ -66,22 +108,26 @@ export class AssetStore {
     if (!isMapFile(fileName)) {
       throw new Error(`${fileName}: not a supported map file (PNG, JPEG, WebP, GIF, MP4, WebM)`);
     }
-    const ext = extensionOf(fileName);
-    const asset = `${randomUUID()}.${ext}`;
-    await copyFile(source, join(this.dir, asset));
+    const dir = this.#campaignAssets;
+    if (!dir) throw new Error('open a campaign first');
+    const asset = await copyIntoAssets(source, dir);
     const media = mapMediaOf(fileName)!;
     const warnings: string[] = [];
     let codec: VideoCodec | null = null;
     if (media === 'video') {
-      codec = await detectVideoCodec(join(this.dir, asset));
+      codec = await detectVideoCodec(join(dir, asset));
       if (codec === 'av1') warnings.push(AV1_WARNING);
     }
     return { asset, fileName, media, codec, warnings };
   }
 
-  /** Absolute path of a stored or built-in asset, or null if the name isn't one. */
+  /** Absolute path of a campaign or built-in asset, or null if the name isn't one. */
   resolve(host: string, name: string): string | null {
-    if (host === 'session') return ASSET_NAME.test(name) ? join(this.dir, name) : null;
+    if (host === 'campaign') {
+      return this.#campaignAssets && ASSET_NAME.test(name)
+        ? join(this.#campaignAssets, name)
+        : null;
+    }
     if (host === 'builtin') return Object.hasOwn(this.builtins, name) ? this.builtins[name]! : null;
     return null;
   }

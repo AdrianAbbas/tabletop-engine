@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { publishScene, type FogOperation } from '@tabletop/core';
 import type { RenderScene } from '@tabletop/renderer';
 import { CalibrationPanel } from './CalibrationPanel';
+import { CampaignBar, useCampaignInfo } from './CampaignBar';
 import { CalibrationWizard } from './CalibrationWizard';
 import {
   BRUSH_MAX_IN,
@@ -17,10 +18,12 @@ import { MapViewport } from './MapViewport';
 import { PlayerDisplayPanel } from './PlayerDisplayPanel';
 import { PlayerToolsPanel } from './PlayerToolsPanel';
 import { ScenePanel } from './ScenePanel';
+import { ScenesPanel } from './ScenesPanel';
 
 export function App() {
   const snapshot = useEngineSnapshot();
   const displays = useDisplayState();
+  const campaignInfo = useCampaignInfo();
   const [benchmarkRunning, setBenchmarkRunning] = useState(false);
   const [mapErrors, setMapErrors] = useState<Record<string, string>>({});
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -109,6 +112,7 @@ export function App() {
     <main className="dm-shell" data-testid="dm-window">
       <header className="dm-header">
         <h1 className="dm-title">Tabletop Engine</h1>
+        <CampaignBar info={campaignInfo} />
       </header>
       <div className="dm-body">
         {displays && showWizard && fullscreen && displays.calibration.geometry && (
@@ -132,9 +136,11 @@ export function App() {
             onMapError={onMapError}
             fogTool={activeTool}
             onFogOperation={onFogOperation}
+            preload={snapshot?.neighbourMedia ?? []}
           />
         )}
         <aside className="dm-sidebar">
+          {snapshot && <ScenesPanel snapshot={snapshot} />}
           {snapshot && scene && (
             <FogPanel snapshot={snapshot} scene={scene} tool={activeTool} onTool={setFogTool} />
           )}

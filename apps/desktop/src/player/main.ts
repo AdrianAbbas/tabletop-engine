@@ -9,7 +9,12 @@ import {
   TableRenderer,
   type RenderScene,
 } from '@tabletop/renderer';
-import type { BenchmarkMeasurement, BenchmarkRequest, OutputInfo } from '../shared/api';
+import type {
+  BenchmarkMeasurement,
+  BenchmarkRequest,
+  OutputInfo,
+  PreloadMedia,
+} from '../shared/api';
 import { benchmarkBrush, benchmarkFog } from '../shared/benchmark-scene';
 import { drawTestPattern, type PixelSize } from './test-pattern';
 
@@ -29,6 +34,9 @@ let payload: PlayerPayload | null = null;
 let measured: PixelSize = fallbackSize();
 let reported = '';
 let renderer: TableRenderer | null = null;
+/** Maps to load ahead of time (roadmap 1.6), and the list last handed to the renderer. */
+let preloadList: PreloadMedia[] = [];
+let preloadApplied: PreloadMedia[] | null = null;
 let benchmark: { scene: RenderScene } | null = null;
 const mapErrors = new Map<string, string>();
 
@@ -66,7 +74,7 @@ async function createRenderer(): Promise<TableRenderer | null> {
       assetUrl: (asset) =>
         asset.startsWith('tabletop-asset://')
           ? asset
-          : `tabletop-asset://session/${encodeURIComponent(asset)}`,
+          : `tabletop-asset://campaign/${encodeURIComponent(asset)}`,
       onMapError: (id, msg) => {
         mapErrors.set(id, msg);
         updateDataset();
@@ -139,7 +147,13 @@ function render() {
     }
     renderer.setView(playerView());
     applyCalibration(renderer);
-    if (!benchmark) renderer.setScene(sceneFromPayload());
+    if (!benchmark) {
+      renderer.setScene(sceneFromPayload());
+      if (preloadApplied !== preloadList) {
+        preloadApplied = preloadList;
+        renderer.preload(preloadList);
+      }
+    }
     // In step with the display's refresh rate; only the benchmark runs uncapped.
     renderer.setMaxFps(benchmark ? null : (info?.refreshHz ?? null) || 60);
     // The benchmark draws in its own loop (drawNowAndWait); the paced loop stays out of its way.
@@ -191,6 +205,9 @@ function updateDataset() {
   setData('mapErrors', [...mapErrors.values()].join(' | '));
   setData('maxFps', String(stats?.maxFps ?? 'uncapped'));
   setData('animating', String(stats?.animating ?? false));
+  setData('cachedMaps', String(stats?.cachedMaps ?? 0));
+  setData('switchMs', stats?.lastSwitch ? String(stats.lastSwitch.ms) : '');
+  setData('switchFreshLoads', stats?.lastSwitch ? String(stats.lastSwitch.freshLoads) : '');
   setData(
     'renderErrors',
     stats?.renderErrors ? `${stats.renderErrors}: ${stats.lastRenderError ?? ''}` : '',
@@ -321,6 +338,10 @@ window.tabletopPlayer.onPayload((p) => {
   for (const id of mapErrors.keys()) {
     if (!p.scene?.maps.some((m) => m.id === id)) mapErrors.delete(id);
   }
+  render();
+});
+window.tabletopPlayer.onPreload((m) => {
+  preloadList = m;
   render();
 });
 window.tabletopPlayer.onBenchmark((req) => {

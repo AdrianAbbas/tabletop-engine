@@ -13,7 +13,7 @@ import {
   type ToolOverlay,
   type View,
 } from '@tabletop/renderer';
-import type { TableArea } from '../shared/api';
+import type { PreloadMedia, TableArea } from '../shared/api';
 import { brushRadiusMm, type FogTool } from './FogPanel';
 
 interface Props {
@@ -28,6 +28,8 @@ interface Props {
   fogTool: FogTool;
   /** A finished fog operation (stroke, shape) to add to the scene. */
   onFogOperation(op: FogOperation): Promise<unknown>;
+  /** Map files of the neighbouring scenes, loaded ahead of time for a quick switch. */
+  preload: PreloadMedia[];
 }
 
 /** Brush points closer than this fraction of the brush radius are skipped (smooth enough, cheap). */
@@ -61,6 +63,7 @@ export function MapViewport({
   onMapError,
   fogTool,
   onFogOperation,
+  preload,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [renderer, setRenderer] = useState<TableRenderer | null>(null);
@@ -98,12 +101,16 @@ export function MapViewport({
       width: Math.max(1, host.clientWidth),
       height: Math.max(1, host.clientHeight),
       resolution: window.devicePixelRatio || 1,
-      assetUrl: (asset) => `tabletop-asset://session/${encodeURIComponent(asset)}`,
+      assetUrl: (asset) => `tabletop-asset://campaign/${encodeURIComponent(asset)}`,
       onMapError: (id, msg) => errorRef.current(id, msg),
       // The DM sees through the fog (players see it opaque).
       fogStyle: DM_FOG_STYLE,
       // For automated tests: frames drawn (set directly, no React re-render).
       onFrame: (n) => (host.dataset['renders'] = String(n)),
+      onSwitch: (sw) => {
+        host.dataset['switchMs'] = String(sw.ms);
+        host.dataset['switchFreshLoads'] = String(sw.freshLoads);
+      },
     }).then(
       (created) => {
         if (cancelled) created.destroy();
@@ -135,6 +142,11 @@ export function MapViewport({
   useEffect(() => {
     renderer?.setScene(scene);
   }, [renderer, scene]);
+  // Preload after the scene itself, and only when the list really changes.
+  const preloadKey = JSON.stringify(preload);
+  useEffect(() => {
+    renderer?.preload(JSON.parse(preloadKey) as PreloadMedia[]);
+  }, [renderer, preloadKey]);
   useEffect(() => {
     renderer?.setPaused(paused);
   }, [renderer, paused]);

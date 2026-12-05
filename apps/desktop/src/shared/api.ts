@@ -6,8 +6,29 @@ import type { CampaignState, OutputGeometry, PlayerPayload } from '@tabletop/cor
 import type { CalibrationOverlay } from '@tabletop/renderer';
 
 /** What the DM window sees of the engine. */
+/** One scene in the library list (the DM window gets only the edited scene in full). */
+export interface SceneSummary {
+  id: string;
+  name: string;
+  folderId: string | null;
+  maps: number;
+}
+
+/** A map file to load ahead of time: its content-addressed asset id and loop setting only. */
+export interface PreloadMedia {
+  asset: string;
+  loop: boolean;
+}
+
 export interface EngineSnapshot {
+  /** The campaign; `scenes` holds only the scene being edited (`campaign.activeSceneId`). */
   state: CampaignState;
+  /** Every scene, in library order. */
+  library: SceneSummary[];
+  /** The scene the players see (last published), if any. */
+  publishedSceneId: string | null;
+  /** Visible maps of the scenes just before and after the edited one (DM preview preloads them). */
+  neighbourMedia: PreloadMedia[];
   canUndo: boolean;
   canRedo: boolean;
   /** True when the working state differs from what the players last received. */
@@ -209,6 +230,27 @@ export interface OutputCheck {
   ok: boolean | null;
 }
 
+/** The open campaign and the recent list (roadmap 1.6). */
+export interface CampaignInfo {
+  open: { name: string; dir: string } | null;
+  /** Most recent first; `dir` is the campaign folder. */
+  recent: { name: string; dir: string }[];
+  /** Changes recovered from the journal when the campaign was opened (after a crash). */
+  recovered: number;
+  /** Problems found (and repaired) when the campaign was opened. */
+  warnings: string[];
+  /** Autosave: ok, or the last error (e.g. the disk is full). */
+  save: { ok: true } | { ok: false; error: string };
+  /** Where new campaigns go by default (Documents → Tabletop Engine → Campaigns). */
+  campaignsRoot: string;
+}
+
+/** Result of an export: where it went, and map files that couldn't be found. */
+export interface ExportResult {
+  file: string;
+  missingAssets: string[];
+}
+
 /** `window.tabletop` in the DM window. */
 export interface DmApi {
   engine: {
@@ -236,6 +278,24 @@ export interface DmApi {
     importFile(): Promise<MapImport | null>;
     importSample(which: SampleMap): Promise<MapImport>;
   };
+  campaign: {
+    getInfo(): Promise<CampaignInfo>;
+    onInfo(listener: (info: CampaignInfo) => void): () => void;
+    /** New campaign named `name` in `parentDir` (null = the default campaigns folder). */
+    create(name: string, parentDir: string | null): Promise<CampaignInfo>;
+    /** Folder picker for "New campaign → Change…"; null if cancelled. */
+    chooseParentFolder(): Promise<string | null>;
+    /** Opens a campaign folder: a recent one by its folder, or (null) one picked in a dialog. */
+    open(dir: string | null): Promise<CampaignInfo>;
+    /** Save as .zip (asks where); null if cancelled. */
+    exportZip(): Promise<ExportResult | null>;
+    /** Opens a campaign .zip as a new campaign (asks which file). */
+    importZip(): Promise<CampaignInfo | null>;
+    exportScene(sceneId: string): Promise<ExportResult | null>;
+    /** Adds a scene from a .zip to this campaign (asks which file); returns its id. */
+    importScene(): Promise<string | null>;
+    dismissRecovery(): Promise<CampaignInfo>;
+  };
   benchmark: {
     /** Runs the 60 s benchmark scene on the player window and saves the results. */
     run(): Promise<BenchmarkOutcome>;
@@ -260,6 +320,8 @@ export interface PlayerApi {
   reportMeasuredSize(size: MeasuredOutput): void;
   onBenchmark(listener: (request: BenchmarkRequest) => void): () => void;
   reportBenchmark(result: BenchmarkMeasurement): void;
+  /** Map files to load ahead of time (the scene likely to be published next). */
+  onPreload(listener: (media: PreloadMedia[]) => void): () => void;
 }
 
 /** IPC channel names. Preloads repeat them as literals checked against these types. */
@@ -282,14 +344,25 @@ export type DmInvokeChannel =
   | 'calibration:preview'
   | 'calibration:save'
   | 'calibration:select'
-  | 'calibration:delete';
-export type DmEventChannel = 'engine:snapshot' | 'displays:state';
+  | 'calibration:delete'
+  | 'campaign:getInfo'
+  | 'campaign:create'
+  | 'campaign:chooseParentFolder'
+  | 'campaign:open'
+  | 'campaign:exportZip'
+  | 'campaign:importZip'
+  | 'campaign:exportScene'
+  | 'campaign:importScene'
+  | 'campaign:dismissRecovery';
+export type DmEventChannel = 'engine:snapshot' | 'displays:state' | 'campaign:info';
 export type PlayerInvokeChannel = 'player:hello';
 /** Player → main, fire-and-forget. Carries only the canvas size. */
 export type PlayerSendChannel = 'player:measured' | 'player:benchmarkResult';
-export type PlayerEventChannel = 'player:payload' | 'player:outputInfo' | 'player:benchmark';
+export type PlayerEventChannel =
+  'player:payload' | 'player:outputInfo' | 'player:benchmark' | 'player:preload';
 
 export interface PlayerHello {
   payload: PlayerPayload;
   outputInfo: OutputInfo | null;
+  preload: PreloadMedia[];
 }

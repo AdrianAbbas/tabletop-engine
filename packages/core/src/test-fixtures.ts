@@ -1,6 +1,7 @@
 import type { CampaignState } from './schema/campaign';
 import type { FogOperation } from './schema/fog';
 import type { MapItem } from './schema/map';
+import { SCHEMA_VERSION } from './schema/common';
 import { createScene } from './schema/scene';
 
 /** Test fixtures shared by the core unit tests. Not exported from the package. */
@@ -38,10 +39,11 @@ export function makeState(): CampaignState {
   const s2 = createScene({ id: 's2', name: 'Village' });
   return {
     campaign: {
-      schemaVersion: 1,
+      schemaVersion: SCHEMA_VERSION,
       id: 'c1',
       name: 'Lost Mine',
       sceneIds: ['s1', 's2'],
+      folders: [],
       activeSceneId: 's1',
     },
     scenes: { s1, s2 },

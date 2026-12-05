@@ -21,8 +21,11 @@ async function spyOnPlayerIpc(app: ElectronApplication) {
   });
 }
 
-const playerIpc = (app: ElectronApplication) =>
+const allPlayerIpc = (app: ElectronApplication) =>
   app.evaluate(() => (globalThis as unknown as { __playerIpc: string[] }).__playerIpc);
+/** Everything sent to the player except preload hints (checked on their own). */
+const playerIpc = async (app: ElectronApplication) =>
+  (await allPlayerIpc(app)).filter((m) => !m.startsWith('["player:preload"'));
 
 test('simulation mode shows the test pattern in a normal window', async () => {
   const data = makeUserDataDir();
@@ -49,6 +52,7 @@ test('simulation mode shows the test pattern in a normal window', async () => {
       'onBenchmark',
       'onOutputInfo',
       'onPayload',
+      'onPreload',
       'reportBenchmark',
       'reportMeasuredSize',
     ]);
@@ -101,8 +105,9 @@ test('the player window never receives DM-only data or unpublished edits', async
     await dm.evaluate(async (secret) => {
       const t = window.tabletop.engine;
       const scene = {
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 's1',
+        folderId: null,
         name: `${secret} scene name`,
         notes: `${secret}: the innkeeper is the dragon`,
         backgroundColor: '#102030',
@@ -152,8 +157,20 @@ test('the player window never receives DM-only data or unpublished edits', async
       });
     }, SECRET);
 
-    // Nothing reaches the players before the DM publishes.
+    // Nothing reaches the players before the DM publishes…
     expect(await playerIpc(app)).toEqual([]);
+    // …except preload hints (ADR 0013): file ids of visible maps on visible layers, nothing else.
+    const hints = (await allPlayerIpc(app)).filter((m) => m.startsWith('["player:preload"'));
+    expect(hints.length).toBeGreaterThan(0);
+    expect(hints.join('\n')).not.toContain(SECRET);
+    for (const h of hints) {
+      const [, list] = JSON.parse(h) as [string, object[]];
+      for (const item of list) expect(Object.keys(item).sort()).toEqual(['asset', 'loop']);
+    }
+    expect(JSON.parse(hints.at(-1)!)).toEqual([
+      'player:preload',
+      [{ asset: 'visible.webp', loop: false }],
+    ]);
 
     await dm.evaluate(() => window.tabletop.engine.publish());
     await expect(player.getByTestId('player-output')).toHaveAttribute('data-revision', '1');

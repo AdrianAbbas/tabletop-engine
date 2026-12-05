@@ -175,3 +175,73 @@ describe('Engine', () => {
     });
   });
 });
+
+describe('Engine preloading and campaign loading (roadmap 1.6)', () => {
+  const map = (id: string, extra: object = {}) => ({
+    id,
+    name: `${SECRET} ${id}`,
+    layer: 'map' as const,
+    media: 'image' as const,
+    asset: `${id}.webp`,
+    centerMm: { x: 0, y: 0 },
+    widthMm: 100,
+    heightMm: 100,
+    rotationDeg: 0,
+    opacity: 1,
+    visible: true,
+    loop: false,
+    ...extra,
+  });
+
+  function threeScenes() {
+    const engine = new Engine(createCampaignState({ id: 'c', name: 'C' }));
+    for (const id of ['a', 'b', 'c']) {
+      engine.execute({ type: 'scene.create', scene: createScene({ id, name: id }) });
+      engine.execute({ type: 'map.add', sceneId: id, map: map(`${id}-map`) });
+    }
+    engine.execute({ type: 'map.add', sceneId: 'b', map: map('b-hidden', { visible: false }) });
+    engine.execute({ type: 'scene.setActive', sceneId: 'a' });
+    return engine;
+  }
+
+  it('tells the player the edited scene and the one after the published one: file ids only', () => {
+    const engine = threeScenes();
+    // Nothing published: the edited scene (a) and the first scene (a again).
+    expect(engine.playerPreload()).toEqual([{ asset: 'a-map.webp', loop: false }]);
+    engine.publish();
+    // a is on the table: next is b (its hidden map stays out).
+    expect(engine.playerPreload()).toEqual([{ asset: 'b-map.webp', loop: false }]);
+    engine.execute({ type: 'scene.setActive', sceneId: 'c' });
+    expect(engine.playerPreload()).toEqual([
+      { asset: 'c-map.webp', loop: false },
+      { asset: 'b-map.webp', loop: false },
+    ]);
+    expect(JSON.stringify(engine.playerPreload())).not.toContain(SECRET);
+  });
+
+  it('gives the DM the maps of the neighbouring scenes', () => {
+    const engine = threeScenes();
+    engine.execute({ type: 'scene.setActive', sceneId: 'b' });
+    expect(engine.snapshot().neighbourMedia).toEqual([
+      { asset: 'a-map.webp', loop: false },
+      { asset: 'c-map.webp', loop: false },
+    ]);
+  });
+
+  it('loading a campaign clears the players only if they were shown something', () => {
+    const engine = threeScenes();
+    const received: PlayerPayload[] = [];
+    engine.onPlayerPayload((p) => received.push(p));
+    engine.load(createCampaignState({ id: 'x', name: 'X' }));
+    expect(received).toHaveLength(0);
+    expect(engine.playerPayload.revision).toBe(0);
+
+    const other = threeScenes().state;
+    engine.load(other);
+    engine.publish();
+    engine.load(createCampaignState({ id: 'y', name: 'Y' }));
+    expect(received.at(-1)).toEqual({ ...engine.playerPayload, scene: null });
+    expect(engine.playerPayload.revision).toBe(2);
+    expect(engine.snapshot().canUndo).toBe(false);
+  });
+});

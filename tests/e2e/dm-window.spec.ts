@@ -25,8 +25,11 @@ test('app launches with the DM window and the player-display controls', async ()
 
     await expect(dm.getByTestId('player-status')).toHaveAttribute('data-status', 'off');
     await expect(dm.getByTestId('simulation-badge')).toHaveCount(0);
-    // Only real controls (no placeholders): add map ×3, display picker, simulation,
-    // test pattern, benchmark, and the viewport's rotate/fit buttons.
+    // A first launch makes a campaign with one empty scene, ready for a map.
+    await expect(dm.getByTestId('campaign-name')).toHaveText('My campaign');
+    // Only real controls (no placeholders): campaign bar, scenes, maps, layers,
+    // publish, fog, grid, player display, test pattern, benchmark and the
+    // viewport's rotate/fit buttons.
     const names = await dm
       .locator('button, input, select, a')
       .evaluateAll((els) =>
@@ -41,9 +44,34 @@ test('app launches with the DM window and the player-display controls', async ()
       );
     expect(names.map((n) => n.replace(/\s+/g, ' ').slice(0, 30).trim()).sort()).toEqual(
       [
+        'New campaign…',
+        'Open campaign…',
+        'Export campaign…',
+        'Import campaign…',
+        'New scene',
+        'New folder',
+        'Import scene…',
+        'Scene 1',
+        'Rename scene',
+        'Duplicate scene',
+        'Export scene…',
+        'Delete scene…',
         'Add map…',
         'Add sample image map',
         'Add sample video map',
+        'Background',
+        'Map',
+        'Foreground',
+        'Publish to players',
+        'Fog of war on',
+        'Auto-publish fog (live play)',
+        'Undo',
+        'Redo',
+        'Grid type',
+        'Square size (inches)',
+        'Grid colour',
+        'Grid opacity: 50 %',
+        'Line width (mm)',
         'Show the player window on',
         'Simulation mode — show the pla',
         'Show test pattern (instead of',

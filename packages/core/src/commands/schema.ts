@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { IdSchema } from '../schema/common';
-import { CampaignPatchSchema } from '../schema/campaign';
+import { IdSchema, NameSchema } from '../schema/common';
+import { CampaignPatchSchema, SceneFolderSchema } from '../schema/campaign';
 import { FogInitialSchema, FogOperationSchema, FogSchema } from '../schema/fog';
 import { GridSchema } from '../schema/grid';
 import { LayerIdSchema, LayerSettingsSchema } from '../schema/layers';
@@ -26,6 +26,13 @@ const commandSchemas = [
     index: IndexSchema.optional(),
   }),
   z.strictObject({ type: z.literal('scene.delete'), sceneId: IdSchema }),
+  /** A copy of a scene under a new id and name, placed right after the original. */
+  z.strictObject({
+    type: z.literal('scene.duplicate'),
+    sceneId: IdSchema,
+    newId: IdSchema,
+    name: NameSchema,
+  }),
   z.strictObject({
     type: z.literal('scene.update'),
     sceneId: IdSchema,
@@ -33,6 +40,25 @@ const commandSchemas = [
   }),
   z.strictObject({ type: z.literal('scene.move'), sceneId: IdSchema, toIndex: IndexSchema }),
   z.strictObject({ type: z.literal('scene.setActive'), sceneId: IdSchema.nullable() }),
+  /** Puts a scene into a library folder (null = out of any folder). */
+  z.strictObject({
+    type: z.literal('scene.setFolder'),
+    sceneId: IdSchema,
+    folderId: IdSchema.nullable(),
+  }),
+
+  z.strictObject({
+    type: z.literal('folder.create'),
+    folder: SceneFolderSchema,
+    index: IndexSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal('folder.update'),
+    folderId: IdSchema,
+    patch: nonEmpty(SceneFolderSchema.omit({ id: true }).partial()),
+  }),
+  /** Only an empty folder can be deleted (move its scenes out first, in the same batch). */
+  z.strictObject({ type: z.literal('folder.delete'), folderId: IdSchema }),
 
   z.strictObject({
     type: z.literal('grid.update'),

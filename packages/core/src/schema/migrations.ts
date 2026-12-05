@@ -9,9 +9,17 @@ import { SceneSchema, type Scene } from './scene';
 export type Migration = (doc: Record<string, unknown>) => Record<string, unknown>;
 export type MigrationRegistry = Readonly<Record<number, Migration>>;
 
-/** Scene and campaign migrations. Empty while SCHEMA_VERSION is 1. */
-export const SCENE_MIGRATIONS: MigrationRegistry = {};
-export const CAMPAIGN_MIGRATIONS: MigrationRegistry = {};
+/**
+ * Scene and campaign migrations.
+ * v1 → v2 (step 1.6): scene library folders — campaigns get `folders: []`,
+ * scenes get `folderId: null`.
+ */
+export const SCENE_MIGRATIONS: MigrationRegistry = {
+  1: (doc) => ({ ...doc, folderId: null }),
+};
+export const CAMPAIGN_MIGRATIONS: MigrationRegistry = {
+  1: (doc) => ({ ...doc, folders: [] }),
+};
 
 export class SchemaVersionError extends Error {
   override name = 'SchemaVersionError';

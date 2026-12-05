@@ -11,6 +11,8 @@ export const SceneSchema = z
     schemaVersion: z.literal(SCHEMA_VERSION),
     id: IdSchema,
     name: NameSchema,
+    /** Scene library folder (`campaign.folders`), or null = not in a folder. v2. */
+    folderId: IdSchema.nullable(),
     /** DM-only notes. Never part of the player payload (roadmap 1.2). */
     notes: z.string().max(100_000),
     backgroundColor: ColorSchema,
@@ -42,6 +44,7 @@ export function createScene(init: { id: Id; name: string }): Scene {
     schemaVersion: SCHEMA_VERSION,
     id: init.id,
     name: init.name,
+    folderId: null,
     notes: '',
     backgroundColor: '#000000',
     grid: createDefaultGrid(),

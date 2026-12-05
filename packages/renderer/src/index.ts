@@ -10,11 +10,13 @@ export * from './video-loop';
 export * from './frame-stats';
 export * from './frame-pacer';
 export * from './benchmark-loop';
-export { TableRenderer } from './table-renderer';
+export { MAX_CACHED_MAPS, MAX_CACHED_VIDEOS, TableRenderer } from './table-renderer';
 export type { CalibrationOverlay } from './calibration-overlay';
 export type {
+  PreloadMedia,
   RenderScene,
   RendererStats,
+  SwitchStats,
   TableRendererOptions,
   ToolOverlay,
 } from './table-renderer';

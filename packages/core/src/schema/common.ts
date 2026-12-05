@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Version of the on-disk/IPC document format for campaigns and scenes.
  * Bump it together with a migration in `migrations.ts`.
  */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Stable identifier (UUID or any non-empty string up to 128 chars). */
 export const IdSchema = z.string().min(1).max(128);

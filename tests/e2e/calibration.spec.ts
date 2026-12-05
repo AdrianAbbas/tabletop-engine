@@ -24,8 +24,9 @@ async function createScene(dm: Page) {
         {
           type: 'scene.create',
           scene: {
-            schemaVersion: 1,
+            schemaVersion: 2,
             id,
+            folderId: null,
             name: 'Grid test',
             notes: '',
             backgroundColor: '#000000',

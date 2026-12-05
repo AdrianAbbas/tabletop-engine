@@ -270,13 +270,13 @@ Branch: `main`
 **Part 3 — docs**
 - [x] `docs/testing/M1.5-physical.md` (plain numbered steps)
 - [x] Handoff updated
-- [x] CI run 47476969715 failed one Linux e2e (`frame-rate.spec.ts`, also on retry): the page's frame clock ran at
+- [x] Fix: CI run 47476969715 failed one Linux e2e (`frame-rate.spec.ts`, also on retry): the page's frame clock ran at
       2.7 Hz, below the 4.5 Hz the test needs before it can judge a 3 Hz cap — CPU contention on the 2-core runner
       while the new fog e2e tests scanned full-screen screenshots in parallel (fog is off in that test's scene, the app
       does no extra per-frame work). Fix: the test measures again (up to 5×, 2 s apart) while the clock is too slow
       instead of failing. Windows e2e + build and vision were green.
-- [ ] Final push without `[skip ci]`; CI green
-- [ ] Tick 1.5 in the roadmap
+- [x] CI green: run 47477477997 (Linux e2e 31/31, Windows e2e 29/29 + build, vision ✓, no flaky retries)
+- [x] Tick 1.5 in the roadmap; final push without `[skip ci]` (docs only)
 
 ---
 

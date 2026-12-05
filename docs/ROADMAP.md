@@ -74,10 +74,13 @@ Before Milestone 3 is designed in detail, answer with real hardware:
   *Accept:* automated math tests; 🔧 DM measures 12 squares = 12 in ± 1 mm.
   — *Ticked 2026-12-02 after green CI (run 46854776256). 🔧 Pending: the DM's ruler check on the TV and the
   projector (`docs/testing/M1.4-physical.md`); calibration accuracy is unverified until then.*
-- [ ] **1.5 Manual fog of war** ✅ — brush/eraser (adjustable), rect/circle/polygon
+- [x] **1.5 Manual fog of war** ✅ — brush/eraser (adjustable), rect/circle/polygon
   reveal, re-fog, hide/reveal all, undo/redo, DM sees fog semi-transparent,
   player sees it opaque.
   *Accept:* fog survives save/load pixel-identical (test); 60 fps while painting.
+  — *Ticked 2026-12-05 after green CI (run 47477477997). Save/load pixel-identical: unit test (`fog/raster.test.ts`).
+  🔧 Pending: "60 fps while painting" — the benchmark now paints fog every frame; the DM's Aurora R8 run decides it
+  (`docs/testing/M1.5-physical.md`).*
 - [ ] **1.6 Campaign storage** ✅ — campaign = folder (`campaign.json`, `scenes/*.json`,
   `assets/`); import copies assets in; autosave + crash recovery; scene folders,
   duplicate, import/export (zip); preload next scene.

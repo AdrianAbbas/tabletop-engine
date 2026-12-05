@@ -90,3 +90,20 @@ describe('benchmark report', () => {
     }
   });
 });
+
+describe('benchmark report: periodic hitch (M1.5)', () => {
+  it('flags a regular hitch and says it is uncapped', () => {
+    const times: number[] = [];
+    for (let s = 0; s < 60; s++) times.push(...Array(59).fill(16.7), 33.3);
+    const m = { ...measurement(16.7), frameTimesMs: times };
+    const r = buildReport(m, fs, system, new Date(0), new Date(60_000));
+    expect(r.frames.hitches.periodic).toBe(true);
+    expect(r.verdict.note).toMatch(
+      /Regular hitch: 60 slow frames, one every ~1019 ms \(60 frames\)/,
+    );
+    expect(r.pacing).toMatch(/^uncapped/);
+    const smooth = buildReport(measurement(4), fs, system, new Date(0), new Date(1));
+    expect(smooth.frames.hitches.periodic).toBe(false);
+    expect(smooth.verdict.note).not.toMatch(/hitch/);
+  });
+});

@@ -12,6 +12,8 @@ export interface FrameSummary {
   frameTimeMs: { p50: number; p95: number; p99: number; max: number };
   /** Frames that took more than 1.5 × the median frame time. */
   slowFrames: number;
+  /** Whether the slow frames come back regularly (a periodic hitch). */
+  hitches: HitchSummary;
 }
 
 /** Nearest-rank percentile of an ascending array (p in 0–100). */
@@ -42,5 +44,58 @@ export function summarizeFrameTimes(frameTimesMs: readonly number[]): FrameSumma
       max: round2(sorted.at(-1) ?? NaN),
     },
     slowFrames: times.filter((t) => t > p50 * 1.5).length,
+    hitches: findHitches(times),
+  };
+}
+
+/** Slow frames that come back at a regular interval: something periodic steals frames. */
+export interface HitchSummary {
+  /** Frames slower than 1.5 × the median frame time. */
+  count: number;
+  /** True when they repeat regularly (≥ 5 of them, intervals within ±25 % of their median). */
+  periodic: boolean;
+  /** Median time between two slow frames, in ms (null with fewer than 2). */
+  intervalMs: number | null;
+  /** Median number of frames between two slow frames (null with fewer than 2). */
+  intervalFrames: number | null;
+}
+
+/**
+ * Looks for a regular hitch (M1.5: one 33 ms frame every ~60 frames for the
+ * whole run). Random one-off slow frames are not periodic; a timer or a beat
+ * between two clocks is.
+ */
+export function findHitches(frameTimesMs: readonly number[]): HitchSummary {
+  const times = frameTimesMs.filter((t) => Number.isFinite(t) && t > 0);
+  const p50 = percentile(
+    [...times].sort((a, b) => a - b),
+    50,
+  );
+  const at: { ms: number; frame: number }[] = [];
+  let elapsed = 0;
+  times.forEach((t, i) => {
+    elapsed += t;
+    if (t > p50 * 1.5) at.push({ ms: elapsed, frame: i });
+  });
+  if (at.length < 2) {
+    return { count: at.length, periodic: false, intervalMs: null, intervalFrames: null };
+  }
+  const gapsMs = at.slice(1).map((h, i) => h.ms - at[i]!.ms);
+  const gapsFrames = at.slice(1).map((h, i) => h.frame - at[i]!.frame);
+  const medMs = percentile(
+    [...gapsMs].sort((a, b) => a - b),
+    50,
+  );
+  const medFrames = percentile(
+    [...gapsFrames].sort((a, b) => a - b),
+    50,
+  );
+  const regular = gapsMs.filter((g) => Math.abs(g - medMs) <= medMs * 0.25).length;
+  return {
+    count: at.length,
+    // Gaps of exactly one frame are bursts (one long stall), not a rhythm.
+    periodic: at.length >= 5 && medFrames > 1 && regular >= gapsMs.length * 0.8,
+    intervalMs: round2(medMs),
+    intervalFrames: medFrames,
   };
 }

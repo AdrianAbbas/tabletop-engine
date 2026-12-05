@@ -1,13 +1,16 @@
-import type { Fog, FogOperation, PlayerPayload } from '@tabletop/core';
+import type { PlayerPayload } from '@tabletop/core';
 import { isIdentityWarp } from '@tabletop/core';
 import {
   coverSize,
   fitRect,
+  messageChannelYield,
   PIXI_VERSION,
+  runUncappedLoop,
   TableRenderer,
   type RenderScene,
 } from '@tabletop/renderer';
 import type { BenchmarkMeasurement, BenchmarkRequest, OutputInfo } from '../shared/api';
+import { benchmarkBrush, benchmarkFog } from '../shared/benchmark-scene';
 import { drawTestPattern, type PixelSize } from './test-pattern';
 
 /**
@@ -139,7 +142,8 @@ function render() {
     if (!benchmark) renderer.setScene(sceneFromPayload());
     // In step with the display's refresh rate; only the benchmark runs uncapped.
     renderer.setMaxFps(benchmark ? null : (info?.refreshHz ?? null) || 60);
-    renderer.setPaused(patternOn);
+    // The benchmark draws in its own loop (drawNowAndWait); the paced loop stays out of its way.
+    renderer.setPaused(patternOn || benchmark !== null);
   } else if (!patternOn) {
     void ensureRenderer().then((r) => r && render());
   }
@@ -168,108 +172,31 @@ function render() {
   }
 }
 
+/** Test hooks are only written when they change (no needless DOM work while drawing). */
+function setData(key: string, value: string) {
+  if (output.dataset[key] !== value) output.dataset[key] = value;
+}
+
 function updateDataset() {
   const stats = renderer?.stats();
-  output.dataset['loadedMaps'] = String(stats?.loadedMaps ?? 0);
-  output.dataset['videoLoops'] = String(
-    Object.values(stats?.videoLoops ?? {}).reduce((n, s) => n + s.loops, 0),
+  setData('loadedMaps', String(stats?.loadedMaps ?? 0));
+  setData(
+    'videoLoops',
+    String(Object.values(stats?.videoLoops ?? {}).reduce((n, s) => n + s.loops, 0)),
   );
   const gaps = Object.values(stats?.videoLoops ?? {})
     .map((s) => s.maxGapMs)
     .filter((g): g is number => g !== null);
-  output.dataset['videoMaxLoopGapMs'] = gaps.length ? String(Math.round(Math.max(...gaps))) : '';
-  output.dataset['mapErrors'] = [...mapErrors.values()].join(' | ');
-  output.dataset['maxFps'] = String(stats?.maxFps ?? 'uncapped');
-  output.dataset['animating'] = String(stats?.animating ?? false);
-  output.dataset['renderErrors'] = stats?.renderErrors
-    ? `${stats.renderErrors}: ${stats.lastRenderError ?? ''}`
-    : '';
+  setData('videoMaxLoopGapMs', gaps.length ? String(Math.round(Math.max(...gaps))) : '');
+  setData('mapErrors', [...mapErrors.values()].join(' | '));
+  setData('maxFps', String(stats?.maxFps ?? 'uncapped'));
+  setData('animating', String(stats?.animating ?? false));
+  setData(
+    'renderErrors',
+    stats?.renderErrors ? `${stats.renderErrors}: ${stats.lastRenderError ?? ''}` : '',
+  );
 }
 setInterval(updateDataset, 250);
-
-/**
- * Benchmark fog (roadmap 1.3/1.5): the table starts hidden, with rooms
- * revealed as rectangles, circles and polygons and corridors painted with the
- * brush, so fog tiles cover the whole output. Fixed (no randomness) so runs
- * are comparable.
- */
-function benchmarkFog(table: { width: number; height: number }): Fog {
-  const ops: FogOperation[] = [];
-  const w = table.width;
-  const h = table.height;
-  let n = 0;
-  const id = () => `bench-fog-${n++}`;
-  for (let i = 0; i < 6; i++) {
-    const x = -w / 2 + (w * (i + 0.5)) / 6;
-    ops.push({
-      id: id(),
-      mode: 'reveal',
-      shape: { kind: 'rect', minMm: { x: x - 40, y: -h / 4 - 30 }, widthMm: 80, heightMm: 60 },
-    });
-    ops.push({
-      id: id(),
-      mode: 'reveal',
-      shape: { kind: 'circle', centerMm: { x, y: h / 4 }, radiusMm: 35 },
-    });
-    ops.push({
-      id: id(),
-      mode: 'reveal',
-      shape: {
-        kind: 'polygon',
-        pointsMm: [
-          { x: x - 30, y: -15 },
-          { x: x + 30, y: -25 },
-          { x: x + 20, y: 25 },
-          { x: x - 25, y: 15 },
-        ],
-      },
-    });
-  }
-  const corridor = (y: number) =>
-    Array.from({ length: 60 }, (_, k) => ({
-      x: -w / 2 + (w * k) / 59,
-      y: y + Math.sin(k / 4) * 12,
-    }));
-  for (const y of [-h / 4, 0, h / 4]) {
-    ops.push({
-      id: id(),
-      mode: 'reveal',
-      shape: { kind: 'stroke', pointsMm: corridor(y), radiusMm: 9 },
-    });
-  }
-  // Some re-fogged spots.
-  for (let i = 0; i < 4; i++) {
-    ops.push({
-      id: id(),
-      mode: 'hide',
-      shape: { kind: 'circle', centerMm: { x: -w / 3 + (i * w) / 4.5, y: 0 }, radiusMm: 12 },
-    });
-  }
-  return { enabled: true, initial: 'hidden', operations: ops };
-}
-
-/**
- * The live brush stroke of the benchmark: one new point per frame, a
- * 1-inch-wide reveal brush wandering over the table, like a DM painting
- * (the most expensive fog work: rasterising + uploading each frame).
- */
-function benchmarkBrush(frame: number, table: { width: number; height: number }): FogOperation {
-  const STROKE_POINTS = 240;
-  const stroke = Math.floor(frame / STROKE_POINTS);
-  const count = (frame % STROKE_POINTS) + 1;
-  const points = Array.from({ length: count }, (_, k) => {
-    const t = (k / STROKE_POINTS) * Math.PI * 2;
-    return {
-      x: Math.sin(t + stroke) * table.width * 0.4,
-      y: Math.sin(t * 2 + stroke * 0.7) * table.height * 0.35,
-    };
-  });
-  return {
-    id: `bench-brush-${stroke}`,
-    mode: stroke % 2 === 0 ? 'reveal' : 'hide',
-    shape: { kind: 'stroke', pointsMm: points, radiusMm: 12.7 },
-  };
-}
 
 // --- Benchmark (roadmap 1.3 + 1.5): fixed 4K video + grid + fog (painted live), frame times over N seconds.
 async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement> {
@@ -335,20 +262,18 @@ async function runBenchmark(req: BenchmarkRequest): Promise<BenchmarkMeasurement
     }
     await new Promise((res) => setTimeout(res, req.warmupMs));
     const before = r.stats().videoQuality['benchmark-video'];
-    const frameTimesMs: number[] = [];
+    // Uncapped: frames are drawn back to back in our own loop and each one is waited for on the
+    // GPU, so the result is how fast this PC draws the scene, not the display's refresh rate
+    // (an animation-frame loop only ever measures the display; see benchmark-loop.ts).
     let brushPoints = 0;
-    await new Promise<void>((resolve) => {
-      let last: number | null = null;
-      const end = performance.now() + req.durationMs;
-      const tick = (now: number) => {
-        if (last !== null) frameTimesMs.push(now - last);
-        last = now;
+    const frameTimesMs = await runUncappedLoop(req.durationMs, {
+      now: () => performance.now(),
+      frame: () => {
         // The DM painting fog: one more brush point every frame.
         r.setFogPreview(benchmarkBrush(brushPoints++, table));
-        if (now >= end) resolve();
-        else requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
+        r.drawNowAndWait();
+      },
+      yieldToBrowser: messageChannelYield(),
     });
     const stats = r.stats();
     const q = stats.videoQuality['benchmark-video'];

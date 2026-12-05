@@ -80,6 +80,11 @@ export class FramePacer {
     if (!on) this.#dirty = true;
   }
 
+  /** A frame drawn outside `shouldRender` (the benchmark's own loop): counted, nothing else. */
+  countFrame(): void {
+    this.#renders++;
+  }
+
   /**
    * Call once per animation frame with its timestamp (ms). Returns true when
    * this frame should be drawn (and counts it as drawn).

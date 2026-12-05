@@ -315,6 +315,40 @@ Branch: `main`
 - Undo/redo is the engine's global history: it undoes the last change of any kind (fog, grid, maps…), shown in the
   Fog panel for now; 1.7 may move it to the toolbar.
 
+## Session — M1.5 results + benchmark fixes + Step 1.6 Campaign storage (2026-12-05)
+
+Branch: `main`
+
+**Part 1 — M1.5 physical results + two benchmark fixes** (pushed on its own, without `[skip ci]`)
+- [x] Record the DM's M1.5 results in `docs/testing/M1.5-physical.md` (all fog checks OK on the monitor; projector
+      step 30 not run) and the main-PC benchmark as `docs/testing/benchmarks/main-pc-2026-12-05-fog.json`
+      (median 59.88 fps, 1 % low 30.03, 62 slow frames, 20 dropped video frames — numbers transcribed, raw file not attached)
+- [x] **Hitch once per second** — cause (most likely; there is no GPU here to reproduce it): during the benchmark the DM
+      window repainted its "Benchmark running… N s" counter once per second (`PlayerToolsPanel.tsx`, 500 ms interval).
+      On Windows the DM window and the player output share one compositor/GPU process; in 1.3 the DM preview was drawing
+      constantly (no frame cap yet) so the shared clock never changed, and since 1.4's frame cap the DM window is idle
+      except for that one repaint per second — each one cost the player a frame (33 ms every ~60 frames). Ruled out by
+      measurement/reading: fog brush + tile upload work (~0.3 ms/frame, no tile is created or destroyed while painting —
+      new unit tests), Pixi's GC systems (every 10–30 s), the video loop (8 s) and keyframes (2 s), the display watchdog
+      (also in 1.3, which had 0 slow frames), autosave (doesn't exist yet). Fix: the DM window shows a static
+      "Benchmark running (about 60 s)…" and nothing in it changes while the benchmark runs; the player only writes its
+      test-hook attributes when they change.
+- [x] **Benchmark capped at the refresh** — cause: the benchmark timed `requestAnimationFrame`, which is always paced by
+      a display's vsync. In 1.3 that clock happened to run at the 240 Hz main monitor's rate (238 fps — never truly
+      uncapped); now it ran at the ~60 Hz player display. Fix: `runUncappedLoop` (`packages/renderer/src/benchmark-loop.ts`)
+      draws frames back to back via `TableRenderer.drawNowAndWait()` (render + 1-pixel read-back = wait for the GPU),
+      hopping through a `MessageChannel` between frames, never an animation frame. The paced loop is paused meanwhile.
+      Normal use is unchanged (capped by `FramePacer`). Report: new `pacing` field; `frames.hitches` (`findHitches`) and a
+      verdict note when slow frames repeat regularly.
+- [x] Tests: `benchmark-loop.test.ts` (2 ms frames → ~500 fps, no rAF used), `findHitches` (the M1.5 pattern is flagged,
+      random slow frames are not), report note, `benchmark-scene.test.ts` (brush cost per frame has no periodic spike,
+      no tile allocation), e2e `frame-rate.spec.ts`: player rAF slowed to 1 Hz → benchmark still > 1.5 fps (6.2 here);
+      **the DM window has zero DOM mutations and zero preview frames for 3 s mid-benchmark** (catches the hitch source)
+- [x] Local: lint ✓, typecheck ✓, Vitest 256/256 ✓, Playwright e2e 32/32 ✓
+- [ ] CI green
+
+---
+
 ## Handoff (for the next session)
 
 **State:** Step **1.5 done** (manual fog of war). All work on `main`. Next is **1.6 Campaign storage** (or 0.3 if the

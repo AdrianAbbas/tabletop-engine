@@ -16,6 +16,13 @@ export const BENCHMARK_WARMUP_MS = 3_000;
 /** Roadmap 1.3 acceptance: median ≥ 58 fps. */
 export const BENCHMARK_MIN_MEDIAN_FPS = 58;
 export const BENCHMARK_VIDEO = 'benchmark-4k.mp4';
+/**
+ * Since the M1.5 fix: frames are drawn back to back and each is waited for on the GPU, so the
+ * fps is the PC's headroom, not the display's refresh rate. Earlier reports (step 1.3, 1.5)
+ * timed animation frames, which a display's vsync paces: 238 fps in 1.3 was a 240 Hz monitor.
+ */
+export const BENCHMARK_PACING =
+  'uncapped: own frame loop, each frame waited for on the GPU (not tied to any display refresh)';
 
 export interface SystemInfo {
   appVersion: string;
@@ -36,6 +43,8 @@ export interface BenchmarkReport {
   startedAt: string;
   finishedAt: string;
   scene: string;
+  /** How frames were timed. */
+  pacing: string;
   verdict: { fpsMedian: number; requiredMedian: number; passed: boolean; note: string };
   frames: FrameSummary;
   output: BenchmarkMeasurement['output'] & { mode: 'fullscreen' | 'simulation' };
@@ -63,8 +72,12 @@ export function buildReport(
       'Ran in the simulation window, not fullscreen on the table display: not representative.',
     );
   }
-  if (system.display?.refreshHz && system.display.refreshHz < 59) {
-    notes.push(`The display refreshes at ${system.display.refreshHz} Hz, which caps the fps.`);
+  const h = frames.hitches;
+  if (h.periodic) {
+    notes.push(
+      `Regular hitch: ${h.count} slow frames, one every ~${Math.round(h.intervalMs ?? 0)} ms ` +
+        `(${h.intervalFrames} frames). Something periodic is stealing frames.`,
+    );
   }
   return {
     kind: 'tabletop-engine-benchmark',
@@ -74,6 +87,7 @@ export function buildReport(
     scene:
       '4K (3840 × 2160) 30 fps H.264 looping video covering the output + 1-inch grid + fog of war ' +
       '(hidden table, revealed rooms and corridors, a 1-inch brush painting one point per frame)',
+    pacing: BENCHMARK_PACING,
     verdict: {
       fpsMedian: frames.fpsMedian,
       requiredMedian: BENCHMARK_MIN_MEDIAN_FPS,

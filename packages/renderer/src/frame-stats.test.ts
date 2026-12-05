@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { percentile, summarizeFrameTimes } from './frame-stats';
+import { findHitches, percentile, summarizeFrameTimes } from './frame-stats';
 
 describe('frame stats', () => {
   it('percentile uses nearest rank', () => {
@@ -31,5 +31,24 @@ describe('frame stats', () => {
 
   it('ignores invalid samples', () => {
     expect(summarizeFrameTimes([NaN, -1, 0, 20]).frames).toBe(1);
+  });
+});
+
+describe('findHitches', () => {
+  it('finds the M1.5 pattern: one 33 ms frame every 60 frames', () => {
+    const times: number[] = [];
+    for (let s = 0; s < 60; s++) times.push(...Array(59).fill(16.7), 33.3);
+    const h = findHitches(times);
+    expect(h.count).toBe(60);
+    expect(h.periodic).toBe(true);
+    expect(h.intervalFrames).toBe(60);
+    expect(h.intervalMs).toBeCloseTo(1018.6, 0);
+  });
+
+  it('a smooth run and a few random slow frames are not periodic', () => {
+    expect(findHitches(Array(3600).fill(4.2))).toMatchObject({ count: 0, periodic: false });
+    const times = Array(3600).fill(4.2);
+    for (const i of [17, 400, 401, 2900, 3001]) times[i] = 20;
+    expect(findHitches(times).periodic).toBe(false);
   });
 });

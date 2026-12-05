@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -136,13 +136,85 @@ test('only the benchmark runs uncapped', async () => {
       `benchmark: ${b.drawnPerS.toFixed(1)} fps (frame clock ${b.rafPerS.toFixed(1)} Hz)`,
     );
     expect(modeAfter, 'the benchmark ended before the measurement did').toBe('benchmark');
-    // Every animation frame is drawn (CI renders 4K in software, so the clock itself is slow).
+    // More frames than the 1 Hz cap allows (the benchmark draws in its own loop, as fast as the
+    // PC can; the next test shows it does not depend on the frame clock at all).
     expect(b.drawn).toBeGreaterThan(maxFrames(BENCH_CAP_HZ, b.seconds));
-    expect(b.drawnPerS).toBeGreaterThanOrEqual(b.rafPerS * 0.7);
     await expect(dm.getByTestId('benchmark-result')).toContainText('Median', { timeout: 90_000 });
     // Back to normal: capped again.
     await expect(out).toHaveAttribute('data-mode', 'map');
     await expect(out).toHaveAttribute('data-max-fps', String(BENCH_CAP_HZ));
+  } finally {
+    await app.close();
+    data.cleanup();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the benchmark is not tied to the display refresh, and the DM window stays still while it runs', async () => {
+  // Fix after the M1.5 benchmark: (1) it timed animation frames, so it measured the display's
+  // refresh rate (16.7 ms frames) instead of the PC; (2) the DM window repainted a seconds
+  // counter once per second, and each repaint cost the player output a frame (a 33 ms hitch
+  // every ~60 frames).
+  test.setTimeout(120_000);
+  const data = makeUserDataDir();
+  const dir = mkdtempSync(join(tmpdir(), 'tabletop-bench-'));
+  const { app, dm } = await launch(data.dir, {
+    env: { TABLETOP_E2E_BENCHMARK_MS: '8000', TABLETOP_E2E_BENCHMARK_DIR: dir },
+  });
+  try {
+    await dm.getByRole('checkbox', { name: /Simulation mode/ }).check();
+    const player = await playerWindow(app);
+    const out = player.getByTestId('player-output');
+    await expect(out).toHaveAttribute('data-mode', 'map');
+    // A display that refreshes once per second: anything paced by animation frames gets ≤ 1 fps.
+    await player.evaluate(() => {
+      const real = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) =>
+        window.setTimeout(() => real(cb), 1000) as unknown as number;
+    });
+    await dm.getByRole('button', { name: /Run benchmark/ }).click();
+    await expect(out).toHaveAttribute('data-mode', 'benchmark');
+    await expect(out).toHaveAttribute('data-loaded-maps', '1', { timeout: 30_000 });
+
+    // The DM window: no DOM change and no preview frame for 3 s in the middle of the run.
+    const preview = dm.getByTestId('map-viewport').locator('.viewport-canvas');
+    const rendersBefore = await preview.getAttribute('data-renders');
+    const mutations = await dm.evaluate(
+      () =>
+        new Promise<string[]>((resolve) => {
+          const seen: string[] = [];
+          const mo = new MutationObserver((list) => {
+            for (const m of list) {
+              const t = m.target as Element;
+              seen.push(`${m.type} ${t.nodeName}.${t.className ?? ''} ${m.attributeName ?? ''}`);
+            }
+          });
+          mo.observe(document.body, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            characterData: true,
+          });
+          setTimeout(() => {
+            mo.disconnect();
+            resolve(seen);
+          }, 3000);
+        }),
+    );
+    expect(mutations, 'the DM window changed during the benchmark').toEqual([]);
+    expect(await preview.getAttribute('data-renders')).toBe(rendersBefore);
+    expect(await out.getAttribute('data-mode'), 'the benchmark ended too early').toBe('benchmark');
+
+    await expect(dm.getByTestId('benchmark-result')).toContainText('Median', { timeout: 90_000 });
+    const file = readdirSync(dir).find((f) => f.endsWith('.json'))!;
+    const report = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+    console.log(
+      `benchmark with a 1 Hz frame clock: ${report.frames.frames} frames, ` +
+        `${report.frames.fpsAverage} fps average, median ${report.frames.fpsMedian}`,
+    );
+    expect(report.pacing).toMatch(/^uncapped/);
+    // Faster than the (1 Hz) frame clock: the benchmark draws as fast as the PC can.
+    expect(report.frames.fpsAverage).toBeGreaterThan(1.5);
   } finally {
     await app.close();
     data.cleanup();

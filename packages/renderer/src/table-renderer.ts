@@ -378,22 +378,44 @@ export class TableRenderer {
       // Schedule the next frame first: one failed frame must never freeze the table.
       this.#raf = requestAnimationFrame(frame);
       if (!this.#pacer.shouldRender(now)) return;
-      try {
-        if (this.#warpTarget) {
-          app.renderer.render({ container: this.#flat, target: this.#warpTarget, clear: true });
-        }
-        app.render();
-        this.#opts.onFrame?.(this.#pacer.renders);
-      } catch (e) {
-        this.#renderErrors++;
-        this.#lastRenderError = e instanceof Error ? e.message : String(e);
-        if (this.#renderErrors <= 3) console.error('drawing a frame failed', e);
-        // Try again on the next frame.
-        this.#pacer.invalidate();
-      }
+      this.#draw();
     };
     this.#raf = requestAnimationFrame(frame);
   }
+
+  /** Draws the stage once (output warp first, if on). Errors are counted, and retried next frame. */
+  #draw(): boolean {
+    try {
+      if (this.#warpTarget) {
+        this.app.renderer.render({ container: this.#flat, target: this.#warpTarget, clear: true });
+      }
+      this.app.render();
+      this.#opts.onFrame?.(this.#pacer.renders);
+      return true;
+    } catch (e) {
+      this.#renderErrors++;
+      this.#lastRenderError = e instanceof Error ? e.message : String(e);
+      if (this.#renderErrors <= 3) console.error('drawing a frame failed', e);
+      // Try again on the next frame.
+      this.#pacer.invalidate();
+      return false;
+    }
+  }
+
+  /**
+   * Benchmark only: draws one frame right now, outside the frame pacer and the
+   * display's frame clock, and waits until the GPU has finished it. The
+   * benchmark calls this in its own loop to measure how fast the PC can draw
+   * (not how fast the display refreshes). Pause the pacer while doing this.
+   */
+  drawNowAndWait(): void {
+    this.#pacer.countFrame();
+    if (!this.#draw()) return;
+    const gl = (this.app.renderer as unknown as { gl?: WebGLRenderingContext }).gl;
+    // Reading one pixel back makes the CPU wait until the GPU has drawn the frame.
+    gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.#syncPixel);
+  }
+  readonly #syncPixel = new Uint8Array(4);
 
   static async create(opts: TableRendererOptions): Promise<TableRenderer> {
     const app = new Application();

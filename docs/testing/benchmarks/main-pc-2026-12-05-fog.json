@@ -1,0 +1,24 @@
+{
+  "kind": "tabletop-engine-benchmark-record",
+  "source": "Numbers reported by the DM from the app's benchmark file (transcribed; the raw file with per-frame times was not attached).",
+  "date": "2026-12-05",
+  "pc": "DM's main PC (Ryzen 7 7700X, Radeon RX 7800 XT 16 GB, 32 GB RAM, Windows) — comparison only, not the minimum target",
+  "build": "step 1.5 (CI run 47478785777)",
+  "scene": "4K (3840 × 2160) 30 fps H.264 looping video covering the output + 1-inch grid + fog of war (hidden table, revealed rooms and corridors, a 1-inch brush painting one point per frame), 60 s",
+  "output": { "mode": "fullscreen", "display": "DM's monitor as the player display" },
+  "frames": {
+    "fpsMedian": 59.88,
+    "fps1Low": 30.03,
+    "p99FrameMs": 33.3,
+    "maxFrameMs": 37.6,
+    "slowFrames": 62,
+    "pattern": "one ~33 ms frame every ~60 frames for the whole run (DM's reading of the frame times)"
+  },
+  "video": { "droppedFrames": 20, "maxLoopGapMs": 50 },
+  "verdict": { "requiredMedian": 58, "passed": "not meaningful: main PC, and the run was capped at the display refresh" },
+  "notes": [
+    "Capped: frames were timed with requestAnimationFrame, which a display's vsync paces. In step 1.3 that clock happened to run at the 240 Hz main monitor's rate (238 fps); here it ran at the player display's ~60 Hz. Fixed afterwards: the benchmark draws in its own loop and waits for the GPU on every frame, so it measures the PC, not a display.",
+    "Regular hitch (~1 per second), most likely cause (it cannot be reproduced without a GPU; the re-run will confirm): the DM window repainted its 'Benchmark running… N s' counter once per second, and on Windows the DM window and the player output share one compositor, so each repaint cost the player a frame. Fixed afterwards: the DM window stays completely still during the benchmark (tested), and the report now flags any periodic hitch.",
+    "Numbers from this run are not comparable with the fixed benchmark."
+  ]
+}

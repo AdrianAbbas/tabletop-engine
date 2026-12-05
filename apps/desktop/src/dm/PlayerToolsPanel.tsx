@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { BenchmarkOutcome, DisplayPanelState } from '../shared/api';
 import { errorText } from './hooks';
 
@@ -14,19 +14,13 @@ const BENCHMARK_SECONDS = 60;
 export function PlayerToolsPanel({ displays, running, setRunning }: Props) {
   const [result, setResult] = useState<BenchmarkOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [elapsed, setElapsed] = useState(0);
   const playerOpen = displays.status.kind === 'fullscreen' || displays.status.kind === 'simulation';
 
-  useEffect(() => {
-    if (!running) return;
-    const t0 = Date.now();
-    const id = setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 500);
-    return () => clearInterval(id);
-  }, [running]);
-
+  // No ticking "N s" counter while it runs: on Windows every DM-window repaint shares the
+  // compositor with the player output, and a once-per-second repaint showed up in the M1.5
+  // benchmark as a regular hitch. The DM window stays completely still during the benchmark.
   const runBenchmark = () => {
     setRunning(true);
-    setElapsed(0);
     setError(null);
     setResult(null);
     window.tabletop.benchmark.run().then(
@@ -57,7 +51,9 @@ export function PlayerToolsPanel({ displays, running, setRunning }: Props) {
 
       <div className="publish-row">
         <button type="button" disabled={running || !playerOpen} onClick={runBenchmark}>
-          {running ? `Benchmark running… ${elapsed} s` : `Run benchmark (${BENCHMARK_SECONDS} s)`}
+          {running
+            ? `Benchmark running (about ${BENCHMARK_SECONDS} s)…`
+            : `Run benchmark (${BENCHMARK_SECONDS} s)`}
         </button>
         {!playerOpen && !running && (
           <span className="status">

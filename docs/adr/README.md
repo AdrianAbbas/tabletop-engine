@@ -22,3 +22,4 @@ Status values: **Proposed**, **Accepted**,
 | [0010](0010-audio-in-dedicated-hidden-window.md) | Audio via Web Audio in a dedicated hidden window | Accepted |
 | [0011](0011-windows-first-packaging.md) | Windows-first packaging; CI artifact is the only thing the DM installs | Accepted |
 | [0012](0012-third-party-code-licensing-policy.md) | Third-party code policy: permissive = reuse, copyleft/none = study only | Accepted |
+| [0013](0013-player-preload-hints.md) | Preload hints (file ids of visible maps only) to the player window | Accepted |

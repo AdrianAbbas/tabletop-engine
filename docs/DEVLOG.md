@@ -348,19 +348,91 @@ Branch: `main`
 - [x] CI run 47483444938 green (Linux e2e 32/32, Windows 29 + build, vision ✓; benchmark with a 1 Hz frame clock:
       6.4 fps Linux / 7.1 fps Windows in software rendering). One Windows retry: the new e2e's 8 s benchmark ended
       before its 3 s DM-window watch did (video load was slow) → the test now runs a 20 s benchmark
+- [x] CI run 47484089976 (after the 20 s fix) fully green, no retries: Linux e2e 32/32, Windows 30 + build, vision ✓
+
+**Part 2 — Step 1.6 Campaign storage**
+- [x] Schema v2 (`SCHEMA_VERSION = 2`): campaign `folders: {id, name}[]`, scene `folderId`; v1→v2 migrations with tests.
+      Commands `scene.duplicate`, `scene.setFolder`, `folder.create/update/delete` (a folder must be empty to delete;
+      the UI moves its scenes out in the same batch). `History` gets `onApply` (every applied command, in order).
+- [x] `apps/desktop/src/main/storage/`:
+      - `disk.ts`: `Disk` interface + `writeAtomic` (temp file → fsync → rename → fsync dir; Windows EPERM retry).
+      - `campaign-store.ts`: folder layout `campaign.json`, `scenes/<id>.json`, `assets/<sha256>.<ext>`, hidden
+        `.autosave/`. **Journal**: every applied command appended to `.autosave/journal-<n>.jsonl` at once.
+        **Commit**: changed docs written to `.autosave/pending-<rev>/`, then `COMMIT.json` atomically (the commit
+        point), then moved into place; the journal switches to a new file at the call. **Load**: finish a pending
+        save that has `COMMIT.json`, discard one without, replay journals ≥ the committed revision (a torn last line
+        is ignored). Power-cut test kills the disk at every single operation of a save: the campaign always opens
+        with either the old or the new state, never a mix.
+      - `autosaver.ts`: journal now, files after 2 s idle (at the latest 20 s after the first change), on close,
+        before export, when switching campaigns. Status only on transitions (no timers in the DM window).
+      - `campaign-zip.ts`: export/import of a campaign or one scene (yazl/yauzl, MIT — ARCHITECTURE §9.4). Import
+        extracts only known names (yauzl itself rejects `../` names), validates and migrates every document,
+        checks each asset's hash, writes into a temp folder and renames it into place.
+      - `campaign-manager.ts`: open/create/close, recent list (`campaigns.json` in app data, 10 entries), reopen the
+        last campaign on launch (else make "My campaign"), Windows-safe folder names (`folderNameFor`).
+- [x] Engine: `load(state)` (history reset; players cleared only if they were shown something), `onApplied`, slim
+      DM snapshot (`library` summaries + only the edited scene in full, `publishedSceneId`, `neighbourMedia`),
+      `playerPreload()`.
+- [x] Assets: imported maps are copied (hashing while copying) into the open campaign's `assets/`;
+      `tabletop-asset://campaign/<name>`; the old session-assets folder is deleted on start.
+- [x] DM window: campaign bar (name, New campaign… with name + location + Change folder…, Open campaign… with the
+      recent list + Browse, Export/Import campaign…, recovery/warning banners, autosave-error banner); Scenes panel
+      at the top of the sidebar (switch, New scene, New folder, Import scene…, folders with Rename/Delete, rename by
+      double-click or Rename scene, Duplicate, Export scene…, Delete scene… with an in-app confirmation, Folder
+      drop-down, "on table" badge). Switching never changes the players' view until Publish.
+- [x] Preloading (ADR-0013): `TableRenderer.preload(media)` + an off-screen cache of loaded map media (6 maps, 2 videos,
+      least recently used dropped first; paused while off screen; images uploaded to the GPU when loaded). Maps
+      leaving the screen are parked in the cache, so switching back is instant too. The player gets
+      `player:preload` = `{asset, loop}` of visible maps of the edited scene and of the scene after the published
+      one; the DM preview preloads the scenes before/after the edited one. `stats().lastSwitch` →
+      `data-switch-ms` / `data-switch-fresh-loads` (player output and DM viewport).
+- [x] Tests: core 138; desktop unit tests for the store (incl. power cut at every operation, kill recovery, saving a
+      5 MB scene blocks the main process ≤ 24 ms here, limit 150 ms), autosaver (fake clock), zip (round trip,
+      damaged asset, `../` entries, nested folder, wrong kind), manager (first launch, reopen, missing recent folder,
+      not a campaign, saving on switch), engine preload/load. E2E `campaign.spec.ts`: **SIGKILL 0.3 s after the last
+      edit → relaunch recovers everything** (recovery banner, maps still load after the original file was deleted);
+      new/open recent/browse/reopen on launch; scene CRUD + folders + delete confirmation + players unchanged until
+      Publish; zip export/import of campaign and scene; **preloaded switch: player 3–13 ms (simulated, software
+      rendering), 0 fresh loads; DM preview 0 fresh loads**. `player-window.spec.ts` now checks the preload hints
+      (only `asset` + `loop`, no DM text, hidden maps excluded).
+- [x] Local: lint ✓, typecheck ✓, Vitest 298/298 ✓, Playwright e2e 37/37 ✓
+- [ ] CI green
+- [x] `docs/testing/M1.6-physical.md` (plain steps incl. ending the task in Task Manager, benchmark re-run)
+
+### Notes (step 1.6)
+- A campaign folder is self-contained; `.autosave/` is hidden scratch space and never exported. Deleting
+  `.autosave/` loses nothing that was already saved (the store then treats the files as current).
+- Recovery count = journal entries replayed. The banner shows only after an unclean exit.
+- Asset garbage collection (map files no scene uses any more) is not done: deleting a map keeps its file in
+  `assets/` (undo needs it). Export only includes the files the scenes use.
+- Undo history is per session and resets when a campaign is opened (as before, it isn't saved).
 
 ---
 
 ## Handoff (for the next session)
 
-**State:** Step **1.5 done** (manual fog of war). All work on `main`. Next is **1.6 Campaign storage** (or 0.3 if the
-DM asks). Do only the step the DM asks for.
-🔧 Pending from the DM: `docs/testing/M1.5-physical.md` (fog on the TV, later the projector, plus the benchmark with
-fog); `docs/testing/M1.4-physical.md` **on the projector** (the TV run passed but the monitor is ~96 px/in, so
-calibration accuracy is untested; acceptance 12 squares = 12 in ± 1 mm); the **Aurora R8 benchmark** (1.3 fps target
-and now 1.5 "60 fps while painting" are unverified until then; main PC: 238.1 fps median before fog was added).
-**UI note for 1.7:** the DM found the Grid panel easy to miss below the map list; the Fog panel now sits at the top
-of the sidebar. Plan the panel layout with that in mind.
+**State:** Step **1.6 done** (campaign storage) once CI is green (see the session checklist). All work on `main`.
+Next is **1.7 DM interface shell** (or 0.3 if the DM asks). Do only the step the DM asks for.
+🔧 Pending from the DM: `docs/testing/M1.6-physical.md` (campaigns, kill-in-Task-Manager recovery, benchmark
+re-run that checks the two Part-1 fixes: no hitch every ~1 s, uncapped again); `docs/testing/M1.5-physical.md`
+step 30 on the projector; `docs/testing/M1.4-physical.md` **on the projector** (12 squares = 12 in ± 1 mm); the
+**Aurora R8 benchmark** (1.3 fps target and 1.5 "60 fps while painting" unverified until then).
+**UI note for 1.7:** the sidebar now holds Scenes, Fog, Maps, Grid, Player display, Calibration and tools, and the
+header holds the campaign bar. 1.7 should give the scene library its own panel (concept: left), move the campaign
+actions into a menu, and keep every common action ≤ 2 clicks. The DM found the Grid panel easy to miss.
+
+**What 1.6 built (what 1.7+ builds on):**
+- Storage lives in `apps/desktop/src/main/storage/` (see the 1.6 checklist above for the save/recovery design).
+  **Any new campaign data (tokens, walls, characters) must go through engine commands** — the journal records
+  commands, so anything changed outside a command would not be recovered after a crash. New per-scene data goes in
+  the scene JSON; new campaign-wide data in `campaign.json` (bump `SCHEMA_VERSION` + a migration + a fixture test).
+- `CampaignManager` owns which campaign is open; `Engine.load()` replaces the state. IPC `campaign:*`, event
+  `campaign:info` (`CampaignInfo`). The DM snapshot carries only the edited scene in full (`state.scenes`) plus
+  `library` summaries: DM UI code must not assume `state.scenes` has every scene.
+- Asset URLs: `tabletop-asset://campaign/<sha256>.<ext>` (open campaign) and `tabletop-asset://builtin/<name>`.
+- Renderer: `preload()`, the off-screen media cache (`MAX_CACHED_MAPS`, `MAX_CACHED_VIDEOS`), `onSwitch`,
+  `stats().cachedMaps/lastSwitch`. Maps that leave the screen are parked, not destroyed.
+- ADR-0013: the player may receive preload hints (`{asset, loop}` of maps that would be published) — nothing more.
 
 **DM's hardware:** see CLAUDE.md / ARCHITECTURE §8.0 (budget projector, existing webcam; targets on the
 Aurora R8 / RTX 2060).
@@ -373,31 +445,19 @@ set `animating`. Don't restart Pixi's app ticker. `onFrame` reports drawn frames
 **Fullscreen player window (unchanged, don't regress):** `player-window-options.ts` — frameless, `thickFrame` on,
 **`resizable: true`**; safety net `output-fit.ts`. See the 1.2/1.3 notes above.
 
-**What 1.5 built (what 1.6+ builds on):**
-- Fog model unchanged (`schema/fog.ts`: `enabled`, `initial`, ordered `operations` of rect/circle/polygon/stroke in
-  table-mm; commands `fog.addOperation/removeOperation/reset/replace/setEnabled`). `createDefaultFog()` is now
-  **enabled: false**. **1.6 storage only needs to save the scene JSON** — the raster is rebuilt from it, identically.
-  A long campaign could accumulate many strokes; if load time grows, compact with a raster snapshot (new schema
-  version) — not needed yet.
-- `packages/core/src/fog/raster.ts`: `FogRaster` (`setFog` → changed tile keys, `setPreview`, `tile`, `valueAt`),
-  `rasterizeFog`, `fogRastersEqual`, constants `FOG_PX_MM` 0.5 / `FOG_TILE_PX` 256 / `FOG_TILE_MM` 128. Pixel value =
-  fog density (255 fogged). Dynamic fog (2.4) can combine its visibility mask with this raster (e.g. explored memory
-  as another raster with the same tiling).
-- `packages/renderer`: `RenderScene.fog` (required), `TableRendererOptions.fogStyle` (`PLAYER_FOG_STYLE` default,
-  `DM_FOG_STYLE`), `setFogPreview(op)`, `fogAt(p)`, `setToolOverlay({circles, lines})`, `stats().fogTiles`.
-  `fog-layer.ts` explains the seam-free quad layout — keep corners on the 128 mm lattice and quads batched.
-- Engine: `setAutoPublishFog(on)`, `EngineSnapshot.autoPublishFog`; `#publishFog()` replaces only the published
-  scene's fog in the last payload (still schema-validated), then recomputes `hasUnpublishedChanges`.
-- DM: `FogPanel.tsx` (tool state `FogTool` lives in `App.tsx`, not in the scene), painting in `MapViewport.tsx`
-  (left button draws with a fog tool; middle/right pans), shortcuts in `App.tsx` (ignored while typing in a box or
-  while the calibration wizard is open). Benchmark fog + live brush: `player/main.ts` (`benchmarkFog`, `benchmarkBrush`).
+**Fog (1.5, still current):** model in `schema/fog.ts` (ordered operations in table-mm, raster rebuilt identically
+from it: `fog/raster.ts`, tiles 128 mm / 0.5 mm per pixel); renderer `fog-layer.ts` (keep corners on the 128 mm
+lattice); engine `setAutoPublishFog`. DM tools: `FogPanel.tsx`, painting in `MapViewport.tsx`, shortcuts in `App.tsx`.
 
-**Known limitations:** fog edges are crisp (1 fog pixel = 0.5 mm anti-aliasing; no soft/feathered brush); fog is
-forgotten on quit like maps (1.6); undo is global (not fog-only); no "show the players' view" toggle in the DM
-window (the DM sees fog semi-transparent always); the grid origin still can't be moved; with a projector mounted
-upside down the wizard's miniature is upside down; lens distortion isn't corrected. Calibration accuracy and fog
-painting fps on real hardware are **unverified until the DM's physical checks** (only simulated here). The stray
-remote branch `debug-dpi-probe` (temporary CI probe) could not be deleted from this session's proxy.
+**Known limitations:** no asset clean-up (unused map files stay in `assets/`); undo history isn't saved and resets
+when a campaign opens; a campaign can't be renamed or deleted from the app yet (rename = name at creation; delete in
+File Explorer); scenes can't be reordered by dragging (new and duplicated scenes go right after the selected one);
+two copies of the app can't open the same campaign (single-instance lock), but a campaign on a synced folder
+(OneDrive) edited from two PCs at once is not protected. Fog edges crisp; no "players' view" toggle in the DM window;
+grid origin fixed; lens distortion not corrected. Calibration accuracy, fog fps, the preloaded switch time and
+crash recovery on real hardware are **unverified until the DM's physical checks** (simulated here: 3–13 ms
+switch in software rendering). The stray remote branch `debug-dpi-probe` (temporary CI probe) could not be
+deleted from this session's proxy.
 
 **Things to know (unchanged):** DM tests only the CI artifact `TabletopEngine-Windows` (unsigned portable exe).
 Electron as root needs `--no-sandbox` (e2e adds it). TS pinned ~6.0; zod v4. `PROTOCOL_VERSION` bump both sides.

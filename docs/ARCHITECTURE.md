@@ -587,6 +587,8 @@ Not verifiable:
 | [Electron](https://github.com/electron/electron) | `LICENSE` → "Copyright (c) Electron contributors … Permission is hereby granted" (MIT) | Dependency. Ship Chromium's third-party notices. |
 | [electron-builder](https://github.com/electron-userland/electron-builder) | `LICENSE` → "The MIT License (MIT)" | Dependency: packaging |
 | [zod](https://github.com/colinhacks/zod) | `LICENSE` → "MIT License" | Dependency: schemas |
+| [yazl](https://github.com/thejoshwolfe/yazl) 3.3.1 | `LICENSE` → "The MIT License (MIT)" (read 2026-12-05, with its dependency buffer-crc32 1.0.0: "The MIT License") | Dependency: writing campaign/scene .zip (step 1.6) |
+| [yauzl](https://github.com/thejoshwolfe/yauzl) 3.4.0 | `LICENSE` → "The MIT License (MIT)" (read 2026-12-05, with its dependencies buffer-crc32 1.0.0 and pend 1.2.0: "The MIT License (Expat)") | Dependency: reading .zip on import; rejects entry names outside the zip (step 1.6) |
 | [Howler.js](https://github.com/goldfire/howler.js) | `LICENSE.md` → "Copyright (c) 2013-2020 James Simpson and GoldFire Studios … Permission is hereby granted" (MIT) | Optional dependency (ADR-0010) |
 | [visibility-polygon-js](https://github.com/byronknoll/visibility-polygon-js) | **No licence file.** `visibility_polygon.js` header: *"This code is released into the public domain - attribution is appreciated but not required."* | Reuse: port to TypeScript in `packages/core` with attribution (roadmap 2.3) |
 | [polygon-clipping](https://github.com/mfogel/polygon-clipping) | `LICENSE.md` → "The MIT License (MIT)" (includes w8r/martinez portions) | Dependency candidate: union of vision polygons |

@@ -55,7 +55,8 @@ section for the next session. Read it at the start, keep it updated as you go.
   sends commands; the engine applies them (undo/redo) and broadcasts.
 - **The player window only ever receives the published, filtered view.**
   DM notes, hidden tokens, HP, unpublished edits and walls-as-data never cross
-  to it. Visibility is computed engine-side.
+  to it. Visibility is computed engine-side. The one exception is preload
+  hints: file ids of maps that would be published, nothing else (ADR-0013).
 - **Computer vision runs in a separate Python process** (`services/vision`)
   and talks over a local WebSocket using `packages/protocol` schemas. It must
   never block rendering; the app must work fully with it stopped.

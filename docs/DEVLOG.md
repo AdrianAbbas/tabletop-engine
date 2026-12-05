@@ -345,7 +345,9 @@ Branch: `main`
       no tile allocation), e2e `frame-rate.spec.ts`: player rAF slowed to 1 Hz → benchmark still > 1.5 fps (6.2 here);
       **the DM window has zero DOM mutations and zero preview frames for 3 s mid-benchmark** (catches the hitch source)
 - [x] Local: lint ✓, typecheck ✓, Vitest 256/256 ✓, Playwright e2e 32/32 ✓
-- [ ] CI green
+- [x] CI run 47483444938 green (Linux e2e 32/32, Windows 29 + build, vision ✓; benchmark with a 1 Hz frame clock:
+      6.4 fps Linux / 7.1 fps Windows in software rendering). One Windows retry: the new e2e's 8 s benchmark ended
+      before its 3 s DM-window watch did (video load was slow) → the test now runs a 20 s benchmark
 
 ---
 

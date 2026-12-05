@@ -159,7 +159,7 @@ test('the benchmark is not tied to the display refresh, and the DM window stays 
   const data = makeUserDataDir();
   const dir = mkdtempSync(join(tmpdir(), 'tabletop-bench-'));
   const { app, dm } = await launch(data.dir, {
-    env: { TABLETOP_E2E_BENCHMARK_MS: '8000', TABLETOP_E2E_BENCHMARK_DIR: dir },
+    env: { TABLETOP_E2E_BENCHMARK_MS: '20000', TABLETOP_E2E_BENCHMARK_DIR: dir },
   });
   try {
     await dm.getByRole('checkbox', { name: /Simulation mode/ }).check();

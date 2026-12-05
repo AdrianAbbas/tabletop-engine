@@ -294,6 +294,11 @@ test('benchmark: runs the 4K scene on the player output and saves the results fi
     expect(report.kind).toBe('tabletop-engine-benchmark');
     expect(report.frames.frames).toBeGreaterThan(5);
     expect(report.video).toMatchObject({ widthPx: 3840, heightPx: 2160 });
+    // Step 1.5: fog in the scene, with a brush stroke painted live during the run.
+    expect(report.scene).toMatch(/fog of war/);
+    expect(report.fog.operations).toBeGreaterThan(10);
+    expect(report.fog.tiles).toBeGreaterThan(0);
+    expect(report.fog.brushPointsPainted).toBeGreaterThan(5);
     expect(report.verdict.note).toMatch(/simulation window/);
     expect(report.system.cpuCores).toBeGreaterThan(0);
     await expect(result).toContainText(files[0]!);

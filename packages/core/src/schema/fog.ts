@@ -64,6 +64,11 @@ export const FogSchema = z
   });
 export type Fog = z.infer<typeof FogSchema>;
 
+/**
+ * New scenes start with fog off, so a map the DM adds is visible on the table
+ * right away. Turning fog on covers the whole table ("hidden"); the DM then
+ * reveals what the players may see.
+ */
 export function createDefaultFog(): Fog {
-  return { enabled: true, initial: 'hidden', operations: [] };
+  return { enabled: false, initial: 'hidden', operations: [] };
 }

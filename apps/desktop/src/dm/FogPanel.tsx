@@ -61,6 +61,22 @@ export function FogPanel({ snapshot, scene, tool, onTool }: Props) {
     p.catch((e: unknown) => setError(errorText(e)));
   };
   const set = (patch: Partial<FogTool>) => onTool({ ...tool, ...patch });
+  // Checkboxes show a click at once; the engine's answer arrives over IPC a moment later.
+  const [clicked, setClicked] = useState<{ enabled?: boolean; auto?: boolean }>({});
+  const toggle = (key: 'enabled' | 'auto', on: boolean, p: () => Promise<unknown>) => {
+    setClicked((c) => ({ ...c, [key]: on }));
+    run(
+      p().finally(() =>
+        setClicked((c) => {
+          const next = { ...c };
+          delete next[key];
+          return next;
+        }),
+      ),
+    );
+  };
+  const enabled = clicked.enabled ?? fog.enabled;
+  const auto = clicked.auto ?? snapshot.autoPublishFog;
 
   return (
     <section className="panel" aria-labelledby="fog-heading" data-testid="fog-panel">
@@ -70,20 +86,17 @@ export function FogPanel({ snapshot, scene, tool, onTool }: Props) {
       <label className="field field-inline">
         <input
           type="checkbox"
-          checked={fog.enabled}
-          onChange={(e) =>
-            run(
-              engine.execute({
-                type: 'fog.setEnabled',
-                sceneId: scene.id,
-                enabled: e.target.checked,
-              }),
-            )
-          }
+          checked={enabled}
+          onChange={(e) => {
+            const on = e.target.checked;
+            toggle('enabled', on, () =>
+              engine.execute({ type: 'fog.setEnabled', sceneId: scene.id, enabled: on }),
+            );
+          }}
         />
         <span>Fog of war on</span>
       </label>
-      {fog.enabled && (
+      {enabled && (
         <>
           <div className="segmented" role="radiogroup" aria-label="Fog tool">
             {TOOLS.map((t) => (
@@ -176,13 +189,16 @@ export function FogPanel({ snapshot, scene, tool, onTool }: Props) {
       <label className="field field-inline">
         <input
           type="checkbox"
-          checked={snapshot.autoPublishFog}
-          onChange={(e) => run(engine.setAutoPublishFog(e.target.checked))}
+          checked={auto}
+          onChange={(e) => {
+            const on = e.target.checked;
+            toggle('auto', on, () => engine.setAutoPublishFog(on));
+          }}
         />
         <span>Auto-publish fog (live play)</span>
       </label>
       <p className="hint">
-        {snapshot.autoPublishFog
+        {auto
           ? 'Players see each fog change as soon as you finish it. Other changes still need Publish.'
           : 'Players see fog changes when you press Publish.'}
       </p>

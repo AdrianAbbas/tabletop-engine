@@ -327,12 +327,14 @@ describe('map.move', () => {
 });
 
 describe('fog.setEnabled', () => {
-  it('turns fog off, round-trips', () => {
-    const after = roundTrip(
+  it('turns fog on and off, round-trips', () => {
+    const on = roundTrip(
       makeState(),
-      cmd({ type: 'fog.setEnabled', sceneId: 's1', enabled: false }),
+      cmd({ type: 'fog.setEnabled', sceneId: 's1', enabled: true }),
     );
-    expect(after.scenes['s1']?.fog.enabled).toBe(false);
+    expect(on.scenes['s1']?.fog.enabled).toBe(true);
+    const off = roundTrip(on, cmd({ type: 'fog.setEnabled', sceneId: 's1', enabled: false }));
+    expect(off.scenes['s1']?.fog.enabled).toBe(false);
   });
 });
 
@@ -442,7 +444,11 @@ describe('fog.reset', () => {
       makeState(),
       cmd({ type: 'fog.reset', sceneId: 's1', initial: 'revealed' }),
     );
-    expect(after.scenes['s1']?.fog).toEqual({ enabled: true, initial: 'revealed', operations: [] });
+    expect(after.scenes['s1']?.fog).toEqual({
+      enabled: false,
+      initial: 'revealed',
+      operations: [],
+    });
   });
   it('"hide all" clears operations, round-trips', () => {
     const after = roundTrip(makeState(), { type: 'fog.reset', sceneId: 's1', initial: 'hidden' });

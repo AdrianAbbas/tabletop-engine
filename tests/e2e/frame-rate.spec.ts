@@ -66,7 +66,14 @@ test('player and DM preview draw in step with the display refresh rate, and not 
     await dm.getByRole('button', { name: 'Publish to players' }).click();
     await expect(out).toHaveAttribute('data-loaded-maps', '1', { timeout: 15_000 });
     await expect(out).toHaveAttribute('data-max-fps', String(CAP_HZ));
-    const p = await measure(player, out, 'data-renders');
+    // The check needs the frame clock to run faster than the cap. On a busy CI machine (other e2e
+    // tests in parallel) it can briefly drop below that: measure again rather than judge nothing.
+    let p = await measure(player, out, 'data-renders');
+    for (let i = 0; i < 5 && p.rafPerS <= CAP_HZ * 1.5; i++) {
+      console.log(`frame clock only ${p.rafPerS.toFixed(1)} Hz (machine busy), measuring again`);
+      await player.waitForTimeout(2000);
+      p = await measure(player, out, 'data-renders');
+    }
     const d = await measure(dm, preview, 'data-renders');
     console.log(
       `video map, cap ${CAP_HZ} Hz: player ${p.drawnPerS.toFixed(1)} fps (frame clock ` +
